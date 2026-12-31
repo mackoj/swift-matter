@@ -52,6 +52,8 @@ public struct ClusterServer: Sendable {
         var responseID: CommandID?
         var privilege: AccessPrivilege
         var isTimed = false
+        /// It acts on the sender's fabric, and is refused to a sender without one.
+        var isFabricScoped = false
         var perform: @Sendable (TLVValue, CommandContext) async throws -> TLVValue?
     }
 
@@ -120,9 +122,12 @@ public struct ClusterServer: Sendable {
 
     mutating func on(
         _ id: CommandID, response: CommandID? = nil, privilege: AccessPrivilege = .administer, isTimed: Bool = false,
+        isFabricScoped: Bool = false,
         perform: @escaping @Sendable (TLVValue, CommandContext) async throws -> TLVValue?
     ) {
-        commands[id] = CommandServer(responseID: response, privilege: privilege, isTimed: isTimed, perform: perform)
+        commands[id] = CommandServer(
+            responseID: response, privilege: privilege, isTimed: isTimed, isFabricScoped: isFabricScoped,
+            perform: perform)
     }
 
     /// The attributes every cluster has (section 7.13).
@@ -248,7 +253,7 @@ extension ClusterServer {
         cluster.add(Identify.identifyTime, 0, write: .operate)
         cluster.add(Identify.identifyType, type)
         cluster.on(Identify.Identify.self, privilege: .manage) { command, context in
-            try await context.device.identify(for: command.time, endpoint: context.endpoint)
+            await context.device.identify(for: command.time, endpoint: context.endpoint)
             return NoFields()
         }
         return cluster

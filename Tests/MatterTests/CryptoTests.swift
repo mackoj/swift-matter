@@ -89,6 +89,18 @@ import Testing
         }
     }
 
+    @Test func refusesTheSDKsBadCertificates() throws {
+        #expect(!badCertificateVectors.isEmpty)
+        for vector in badCertificateVectors {
+            let certificate = try? MatterCertificate(encoded: hex(vector.matter))
+            if vector.refusals.contains(.reading) { #expect(certificate == nil, "\(vector.name)") }
+            if vector.refusals.contains(.trustAsRoot) {
+                #expect((try? certificate?.checkIsSelfSignedRoot()) == nil, "\(vector.name)")
+            }
+            if vector.refusals.contains(.findingKind) { #expect(certificate?.kind == nil, "\(vector.name)") }
+        }
+    }
+
     @Test func issuesAChainThatVerifies() throws {
         // Given
         let rootKey = SigningKey()
@@ -126,11 +138,41 @@ import Testing
         try MatterTestCredentials.attestationPolicy.verify(try await evidence())
     }
 
+    /// Exceptions the SDK makes too: a commissioner is told to ignore these fields (section 6.3.1), or could only check
+    /// them in the CSA's ledger.
+    private static let harmless: Set = [
+        "struct_cd_device_type_id_mismatch", "struct_cd_security_info_wrong", "struct_cd_security_level_wrong",
+        "struct_cd_version_number_wrong", "struct_cd_cert_id_mismatch",
+    ]
+
+    @Test func judgesTheSDKsDevices() throws {
+        #expect(!attestationVectors.isEmpty)
+        var policy = MatterTestCredentials.attestationPolicy
+        policy.declarationSigners.append(hex(vectorDeclarationSigner))
+        for vector in attestationVectors {
+            // Given
+            let nonce = randomBytes(32)
+            let elements = TLVValue.fields([1: .bytes(hex(vector.declaration)), 2: .bytes(nonce), 3: .uint(0)])
+                .encoded()
+            let evidence = AttestationPolicy.Evidence(
+                certificate: hex(vector.certificate), intermediate: hex(vector.intermediate), elements: elements,
+                signature: try SigningKey(rawRepresentation: hex(vector.key)).sign(elements + [42]), nonce: nonce,
+                sessionChallenge: [42], vendorID: 0xfff1, productID: ProductID(rawValue: vector.productID))
+
+            // Then
+            let verdict = Result { try policy.verify(evidence) }
+            let isAccepted = (try? verdict.get()) != nil
+            #expect(
+                isAccepted == (vector.isGenuine || Self.harmless.contains(vector.name)), "\(vector.name): \(verdict)")
+        }
+    }
+
     @Test func refusesEveryKindOfForgery() async throws {
         // Given
         let policy = MatterTestCredentials.attestationPolicy
         var otherProduct = try await evidence()
-        otherProduct.productID = 0x8001
+        // The declaration covers products 0x8000 to 0x8063.
+        otherProduct.productID = 0x8064
         var otherSession = try await evidence()
         otherSession.sessionChallenge = [43]
         var selfSigned = try await evidence()

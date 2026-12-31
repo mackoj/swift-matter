@@ -22,6 +22,7 @@ Read `CONSTRAINTS.md` before writing code. Do not weaken it to make a change pas
 - CI tests Linux on each push and pull request. Its macOS job is started by hand: run `swift test` on a Mac before pushing.
 - Format before handing back Swift changes, with the Swift 6.3 toolchain's swift-format, whose line wrapping the format check expects: `swiftly run swift-format format --in-place --parallel --recursive Sources Tests Package.swift Interop/Sources Interop/Package.swift +6.3`.
 - `Interop/run.sh` runs the library against the Matter SDK in Linux containers, in both directions. Passing against ourselves proves little: the SDK reads attributes back in another order, for one.
+- `Interop/run.sh certification [<TC_…>…]` runs the SDK's certification scripts against the device: all of them take 15 minutes. Run it when a change touches the device.
 
 ## Agent skills
 Issues live in GitHub Issues (`docs/agents/issue-tracker.md`), with the default triage labels (`docs/agents/triage-labels.md`). Domain docs: `docs/agents/domain.md`.

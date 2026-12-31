@@ -112,9 +112,10 @@ enum PASE {
         }
     }
 
-    /// The device's side.
+    /// The device's side. `prepare` is called once the passcode is proven, before the peer can use the session.
     static func respond(
-        to request: [UInt8], exchange: Exchange, verifier: PasscodeVerifier, on layer: MessageLayer
+        to request: [UInt8], exchange: Exchange, verifier: PasscodeVerifier, on layer: MessageLayer,
+        prepare: @Sendable () async -> Void = {}
     ) async throws -> UInt16 {
         let localID = await layer.reserveSessionID()
         do {
@@ -155,6 +156,7 @@ enum PASE {
                     localID: localID, peerID: peerID, peer: .commissioning, localNode: 0,
                     keys: SessionKeys(derived: shared), isInitiator: false,
                     parameters: try SessionParameters(tlv: tlv[5]), address: address))
+            await prepare()
             try await layer.send(exchange, .statusReport, StatusReport.established.encoded)
             return localID
         } catch {

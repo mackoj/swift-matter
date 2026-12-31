@@ -15,6 +15,7 @@ private enum CredentialStatus: UInt8 {
 /// The error codes of General Commissioning (section 11.10.5.1).
 private enum CommissioningError: UInt8 {
     case ok = 0
+    case valueOutsideRange = 1
     case invalidAuthentication = 2
     case noFailSafe = 3
     case busyWithOtherAdministrator = 4
@@ -109,7 +110,9 @@ extension MatterDevice {
         cluster.on(0x02, response: 0x03) { fields, context in
             try await context.device.setRegulatoryConfiguration(fields)
         }
-        cluster.on(0x04, response: 0x05) { _, context in try await context.device.completeCommissioning(context) }
+        cluster.on(0x04, response: 0x05, isFabricScoped: true) { _, context in
+            try await context.device.completeCommissioning(context)
+        }
         return cluster
     }
 
@@ -119,7 +122,10 @@ extension MatterDevice {
         cluster.add(0x0000, .uint(1), read: .administer)
         cluster.add(
             0x0001, .array([.fields([0: .bytes(Array("network".utf8)), 1: .bool(true)])]), read: .administer)
-        cluster.add(0x0004, .bool(true))
+        // Disabling the only way to the device is refused (section 11.9.6.5).
+        cluster.attributes[0x0004] = ClusterServer.AttributeServer(
+            source: .stored(.bool(true)), writePrivilege: .administer,
+            validate: { value in guard try value.boolean() else { throw InteractionStatus.invalidAction } })
         for attribute in [0x0005, 0x0006, 0x0007] as [AttributeID] {
             cluster.add(attribute, .null, read: .administer)
         }
@@ -158,7 +164,7 @@ extension MatterDevice {
             return nil
         }
         cluster.on(0x02, isTimed: true) { _, context in
-            try await context.device.revokeWindow()
+            try await context.device.revokeWindow(context)
             return nil
         }
         return cluster
@@ -214,10 +220,10 @@ extension MatterDevice {
         cluster.on(0x06, response: 0x08) { fields, context in
             try await context.device.addFabric(fields, context: context)
         }
-        cluster.on(0x07, response: 0x08) { fields, context in
+        cluster.on(0x07, response: 0x08, isFabricScoped: true) { fields, context in
             try await context.device.updateFabric(fields, context: context)
         }
-        cluster.on(0x09, response: 0x08) { fields, context in
+        cluster.on(0x09, response: 0x08, isFabricScoped: true) { fields, context in
             try await context.device.updateLabel(fields.field(0).text(), context: context)
         }
         cluster.on(0x0a, response: 0x08) { fields, context in
@@ -242,11 +248,11 @@ extension MatterDevice {
         cluster.add(0x0001, .array([]))
         cluster.add(0x0002, .uint(0))
         cluster.add(0x0003, .uint(1))
-        cluster.on(0x00) { fields, context in
+        cluster.on(0x00, isFabricScoped: true) { fields, context in
             try await context.device.writeKeySet(fields.field(0), context: context)
             return nil
         }
-        cluster.on(0x01, response: 0x02) { fields, context in
+        cluster.on(0x01, response: 0x02, isFabricScoped: true) { fields, context in
             let id = try fields.field(0).unsigned(UInt16.self)
             let sets = try await context.device.keySets(context)
             guard case .structure(let members)? = sets[id] else { throw InteractionStatus.notFound }
@@ -256,11 +262,11 @@ extension MatterDevice {
             }
             return .fields([0: .structure(hidden)])
         }
-        cluster.on(0x03) { fields, context in
+        cluster.on(0x03, isFabricScoped: true) { fields, context in
             try await context.device.removeKeySet(fields.field(0).unsigned(), context: context)
             return nil
         }
-        cluster.on(0x04, response: 0x05) { _, context in
+        cluster.on(0x04, response: 0x05, isFabricScoped: true) { _, context in
             .fields([0: Array(try await context.device.keySets(context).keys).sorted().tlv])
         }
         return cluster
@@ -295,25 +301,41 @@ extension MatterDevice {
             return CommissioningError.busyWithOtherAdministrator.tlv
         }
         guard seconds > 0 else {
-            await expireFailSafe()
+            await abandonCommissioning(context)
             return CommissioningError.ok.tlv
         }
-        if failSafe == nil {
-            failSafe = FailSafe(
-                fabrics: fabrics, accessControl: values[Self.accessControlPath] ?? .array([]),
-                groupKeySets: groupKeySets, fabric: context.fabric)
-        }
-        failSafe?.timer?.cancel()
-        failSafe?.timer = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(Int(min(seconds, 900)))) } catch { return }
-            await self?.expireFailSafe()
-        }
+        startFailSafe(seconds: seconds, fabric: context.fabric)
         setBreadcrumb(breadcrumb)
         return CommissioningError.ok.tlv
     }
 
+    /// Arms the fail-safe, or gives the one that is armed more time.
+    func startFailSafe(seconds: UInt16, fabric: FabricIndex?) {
+        if failSafe == nil {
+            failSafe = FailSafe(
+                fabrics: fabrics, accessControl: values[Self.accessControlPath] ?? .array([]),
+                groupKeySets: groupKeySets, fabric: fabric)
+        }
+        failSafe?.timer?.cancel()
+        let end = min(.now + .seconds(Int(seconds)), failSafe?.deadline ?? .now)
+        failSafe?.timer = Task { [weak self] in
+            do { try await Task.sleep(until: end, clock: .continuous) } catch { return }
+            await self?.expireFailSafe()
+        }
+    }
+
+    /// Expires the fail-safe at the request of a peer, which may be the newcomer.
+    private func abandonCommissioning(_ context: CommandContext) async {
+        await expireFailSafe(keeping: context.session)
+        // The answer goes out first. The newcomer may also start again on its session.
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if failSafe == nil { await layer.closeSessions { $0 == .commissioning } }
+        }
+    }
+
     /// Undoes what was done since the fail-safe was armed (section 11.10.7.2.2).
-    private func expireFailSafe() async {
+    func expireFailSafe(keeping session: SessionKey? = nil) async {
         guard let failSafe else { return }
         failSafe.timer?.cancel()
         self.failSafe = nil
@@ -323,7 +345,7 @@ extension MatterDevice {
         setValue(failSafe.accessControl, at: Self.accessControlPath)
         setBreadcrumb(.uint(0))
         markFabricsChanged()
-        await layer.closeSessions {
+        await layer.closeSessions(except: session) {
             if case .node(_, let fabric, _) = $0 { added.contains(fabric) } else { true }
         }
         try? await save()
@@ -334,7 +356,8 @@ extension MatterDevice {
         let configuration = try fields.field(0).unsigned(UInt8.self)
         let country = try fields.field(1).text()
         guard failSafe != nil else { return CommissioningError.noFailSafe.tlv }
-        guard configuration <= 2, country.utf8.count == 2 else { throw InteractionStatus.constraintError }
+        guard configuration <= 2 else { return CommissioningError.valueOutsideRange.tlv }
+        guard country.utf8.count == 2 else { throw InteractionStatus.constraintError }
         setValue(configuration.tlv, at: AttributePath(endpoint: 0, cluster: 0x0030, attribute: 0x0002))
         setValue(country.tlv, at: AttributePath(BasicInformation.location, endpoint: 0))
         setBreadcrumb(try fields.field(2))
@@ -384,10 +407,10 @@ extension MatterDevice {
         try await openCommissioningWindow(for: .seconds(Int(seconds)))
     }
 
-    fileprivate func revokeWindow() async throws {
+    fileprivate func revokeWindow(_ context: CommandContext) async throws {
         guard window != nil else { throw Self.windowError(4) }
         await closeWindow()
-        await expireFailSafe()
+        await abandonCommissioning(context)
     }
 
     // Operational Credentials
@@ -433,15 +456,17 @@ extension MatterDevice {
         let epochKey = try fields.field(2).octets(count: 16)
         let administrator = try NodeID(tlv: fields.field(3))
         let vendor = try VendorID(tlv: fields.field(4))
-        guard let key = failSafe.key, !key.isForUpdate else { return Self.response(.missingRequest) }
+        guard let key = failSafe.key else { return Self.response(.missingRequest) }
+        guard !key.isForUpdate else { throw InteractionStatus.constraintError }
         guard let root = failSafe.root else { return Self.response(.invalidCertificate, "no root certificate") }
         guard administrator.isOperational || (administrator.authenticatedTag.map { $0 & 0xffff != 0 } ?? false) else {
             return Self.response(.invalidAdministrator)
         }
         guard
-            let index = (1...254).lazy.map(FabricIndex.init(rawValue:)).first(where: { candidate in
-                !fabrics.contains { $0.index == candidate }
-            }), fabrics.count < maximumFabrics
+            let index = (0..<254).lazy.map({ FabricIndex(rawValue: UInt8((Int(self.lastFabricIndex) + $0) % 254 + 1)) })
+                .first(where: { candidate in
+                    !fabrics.contains { $0.index == candidate }
+                }), fabrics.count < maximumFabrics
         else { return Self.response(.tableFull) }
 
         let fabric: Fabric
@@ -453,6 +478,7 @@ extension MatterDevice {
             return Self.response(.fabricConflict)
         }
         fabrics.append(fabric)
+        lastFabricIndex = index.rawValue
         self.failSafe?.isUsed = true
         self.failSafe?.fabric = index
         guard case .array(let entries)? = values[Self.accessControlPath] else { throw InteractionStatus.failure }
@@ -494,7 +520,8 @@ extension MatterDevice {
     fileprivate func updateFabric(_ fields: TLVValue, context: CommandContext) async throws -> TLVValue {
         guard let failSafe else { throw InteractionStatus.failsafeRequired }
         guard !failSafe.isUsed, failSafe.root == nil else { throw InteractionStatus.constraintError }
-        guard let key = failSafe.key, key.isForUpdate else { return Self.response(.missingRequest) }
+        guard let key = failSafe.key else { return Self.response(.missingRequest) }
+        guard key.isForUpdate else { throw InteractionStatus.constraintError }
         guard let position = fabrics.firstIndex(where: { $0.index == context.fabric }) else {
             return Self.response(.invalidFabricIndex)
         }
@@ -531,25 +558,31 @@ extension MatterDevice {
     fileprivate func removeFabric(_ index: FabricIndex, context: CommandContext) async throws -> TLVValue {
         guard fabrics.contains(where: { $0.index == index }) else { return Self.response(.invalidFabricIndex) }
         try await removeFabric(index, keeping: context.session)
-        if index == context.fabric {
-            // The answer goes out first, on the session that is about to end.
-            let layer = layer
-            Task {
-                try? await Task.sleep(for: .seconds(1))
-                await layer.closeSessions { if case .node(_, index, _) = $0 { true } else { false } }
-            }
-        }
+        if index == context.fabric { endingSessions.insert(context.session) }
         return Self.response(.ok, fabric: index)
     }
 
     func removeFabric(_ index: FabricIndex, keeping session: SessionKey?) async throws {
+        func without(_ list: TLVValue) -> TLVValue {
+            guard case .array(let items) = list else { return list }
+            return .array(items.filter { $0[0xfe] != index.tlv })
+        }
         fabrics.removeAll { $0.index == index }
         groupKeySets[index] = nil
         for path in [Self.accessControlPath, AttributePath(endpoint: 0, cluster: 0x003f, attribute: 0x0000)] {
-            guard case .array(let items)? = values[path] else { continue }
-            setValue(.array(items.filter { $0[0xfe] != index.tlv }), at: path)
+            if let list = values[path] { setValue(without(list), at: path) }
+        }
+        // An armed fail-safe must not bring it back.
+        if let armed = failSafe {
+            failSafe?.fabrics.removeAll { $0.index == index }
+            failSafe?.groupKeySets[index] = nil
+            failSafe?.accessControl = without(armed.accessControl)
         }
         markFabricsChanged()
+        if window?.opener?.fabric == index {
+            window?.opener?.fabric = nil
+            markWindowChanged()
+        }
         await layer.closeSessions(except: session) { if case .node(_, index, _) = $0 { true } else { false } }
         try await save()
         // Without a fabric, nobody could open the window again.

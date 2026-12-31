@@ -66,6 +66,8 @@ public actor MatterDevice {
         var accessControl: TLVValue
         var groupKeySets: [FabricIndex: [UInt16: TLVValue]]
         /// The fabric that armed it, or that was added under it.
+        /// The fail-safe can't be extended beyond this (MaxCumulativeFailsafeSeconds).
+        var deadline = ContinuousClock.now + .seconds(900)
         var fabric: FabricIndex?
         var root: MatterCertificate?
         var key: (key: SigningKey, isForUpdate: Bool)?
@@ -77,8 +79,8 @@ public actor MatterDevice {
     struct CommissioningWindow {
         var verifier: PasscodeVerifier
         var discriminator: UInt16
-        /// Set when an administrator opened it, with the vendor that manages its fabric.
-        var opener: (fabric: FabricIndex, vendor: VendorID)?
+        /// Set when an administrator opened it, with the vendor that manages its fabric. The fabric may have left since.
+        var opener: (fabric: FabricIndex?, vendor: VendorID)?
         var failures = 0
         var timer: Task<Void, Never>?
     }
@@ -110,11 +112,15 @@ public actor MatterDevice {
     var values: [AttributePath: TLVValue] = [:]
     var groupKeySets: [FabricIndex: [UInt16: TLVValue]] = [:]
     var rebootCount: UInt16 = 0
+    /// The index given last. The next fabric gets the one after, so that nobody takes it for one that left.
+    var lastFabricIndex: UInt8 = 0
     /// Keyed by the paths of clusters.
     var versions: [AttributePath: UInt32] = [:]
     var failSafe: FailSafe?
     var window: CommissioningWindow?
     var isPairing = false
+    /// The sessions to close after the answer under way.
+    var endingSessions: Set<SessionKey> = []
     var subscriptions: [UInt32: Subscription] = [:]
     let startTime = ContinuousClock.now
     private var observers: [Int: (path: AttributePath, continuation: AsyncStream<TLVValue>.Continuation)] = [:]
@@ -267,28 +273,31 @@ public actor MatterDevice {
     }
 
     /// Counts Identify's time down to zero.
-    func identify(for seconds: UInt16, endpoint: EndpointID) async throws {
+    func identify(for seconds: UInt16, endpoint: EndpointID) {
         identifying.removeValue(forKey: endpoint)?.cancel()
-        try await set(Identify.identifyTime, to: seconds, endpoint: endpoint)
+        let path = AttributePath(Identify.identifyTime, endpoint: endpoint)
+        setValue(seconds.tlv, at: path)
         guard seconds > 0 else { return }
         identifying[endpoint] = Task { [weak self] in
             for left in (0..<seconds).reversed() {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                try? await self?.set(Identify.identifyTime, to: left, endpoint: endpoint)
+                // Subscribers can count too: they hear of the start and of the end.
+                await self?.setValue(left.tlv, at: path, isReported: left == 0)
             }
         }
     }
 
-    func setValue(_ value: TLVValue, at path: AttributePath) {
+    func setValue(_ value: TLVValue, at path: AttributePath, isReported: Bool = true) {
         guard values[path] != value else { return }
         values[path] = value
         for observer in observers.values where observer.path == path { observer.continuation.yield(value) }
-        markChanged(path)
+        markChanged(path, isReported: isReported)
     }
 
     /// Records that the attribute at a complete path has another value.
-    func markChanged(_ path: AttributePath) {
+    func markChanged(_ path: AttributePath, isReported: Bool = true) {
         versions[AttributePath(endpoint: path.endpoint, cluster: path.cluster), default: 0] &+= 1
+        guard isReported else { return }
         for (id, subscription) in subscriptions where subscription.request.paths.contains(where: { $0.covers(path) }) {
             subscriptions[id]?.changed.insert(path)
             scheduleReport(id)
@@ -309,7 +318,8 @@ public actor MatterDevice {
     // MARK: Advertising
 
     func openWindow(
-        verifier: PasscodeVerifier, discriminator: UInt16, opener: (FabricIndex, VendorID)?, for duration: Duration?
+        verifier: PasscodeVerifier, discriminator: UInt16, opener: (fabric: FabricIndex?, vendor: VendorID)?,
+        for duration: Duration?
     ) {
         window?.timer?.cancel()
         let duration = duration ?? configuration.commissioningTimeout
@@ -330,7 +340,7 @@ public actor MatterDevice {
         try? await advertise()
     }
 
-    private func markWindowChanged() {
+    func markWindowChanged() {
         for attribute in [0, 1, 2] as [AttributeID] {
             markChanged(AttributePath(endpoint: 0, cluster: 0x003c, attribute: attribute))
         }
@@ -363,7 +373,7 @@ public actor MatterDevice {
             2: .array(settings.map { .fields([0: $0.key.tlv(), 1: $0.value]) }),
             3: .array(
                 groupKeySets.flatMap { fabric, sets in sets.values.map { .fields([0: fabric.tlv, 1: $0]) } }),
-            4: rebootCount.tlv,
+            4: rebootCount.tlv, 5: lastFabricIndex.tlv,
         ]).encoded()
         let previous = saving
         let storage = storage
@@ -390,6 +400,8 @@ public actor MatterDevice {
                 groupKeySets[try FabricIndex(tlv: item.field(0)), default: [:]][try set.field(0).unsigned()] = set
             }
             rebootCount = try tlv.field(4).unsigned()
+            // Version 0.1.0 did not keep it.
+            lastFabricIndex = try tlv[5]?.unsigned() ?? fabrics.map(\.index.rawValue).max() ?? 0
         } catch {
             throw MatterError.invalidState
         }

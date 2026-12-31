@@ -157,6 +157,27 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
         }
     }
 
+    /// TC_SC_3_4: a resumption identifier goes with the proof that its sender knows the session.
+    @Test func halfAResumptionIsRefused() async throws {
+        // Given
+        let pair = await Pair()
+        let (controller, device) = try makeFabrics()
+        await pair.serve(fabrics: [device])
+        let random = randomBytes(32)
+        let sigma1 = TLVValue.fields([
+            1: .bytes(random), 2: .uint(1), 3: .bytes(controller.destinationID(node: 200, initiatorRandom: random)),
+            4: .bytes(SigningKey().publicKey), 6: .bytes(randomBytes(16)),
+        ])
+
+        // When
+        let exchange = await pair.client.openUnsecured(to: pair.serverAddress)
+        try await pair.client.send(exchange, .sigma1, sigma1.encoded())
+
+        // Then
+        let answer = try await pair.client.expect(exchange, .statusReport, timeout: .seconds(5))
+        #expect(StatusReport(answer) == .invalidParameter)
+    }
+
     @Test func lossesAndRepeatsGoUnnoticed() async throws {
         // Given
         let pair = await Pair()

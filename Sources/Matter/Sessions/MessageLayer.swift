@@ -32,6 +32,7 @@ actor MessageLayer {
         var pending: (counter: UInt32, retransmission: Task<Void, Never>)?
         var failure: MatterError?
         var isClosing = false
+        var endsSession = false
     }
 
     private struct UnsecuredPeer {
@@ -170,8 +171,12 @@ actor MessageLayer {
         if exchanges[exchange]?.pending == nil { remove(exchange, failure: .closed) }
     }
 
+    /// Forgets the session with the exchange, once the peer has the answer.
+    func endSession(after exchange: Exchange) { exchanges[exchange]?.endsSession = true }
+
     private func remove(_ exchange: Exchange, failure: MatterError) {
         guard let state = exchanges.removeValue(forKey: exchange) else { return }
+        if state.endsSession, case .secure(let id) = exchange.session { forgetSession(id) }
         state.owed?.timer.cancel()
         state.pending?.retransmission.cancel()
         state.waiter?.timer.cancel()

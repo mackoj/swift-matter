@@ -157,6 +157,11 @@ struct ReadRequest: Hashable, Sendable {
     /// Clusters whose data the reader already has, at these versions.
     var knownVersions: [AttributePath: UInt32] = [:]
 
+    /// Clusters have only the global attributes in common: no other can be asked of every one (section 8.2.1.6).
+    var isValid: Bool {
+        paths.allSatisfy { $0.cluster != nil || $0.attribute.map(ClusterServer.isGlobal) ?? true }
+    }
+
     var encoded: [UInt8] { message([0: .array(paths.map { $0.tlv() }), 3: .bool(isFabricFiltered)]) }
 
     init(paths: [AttributePath], isFabricFiltered: Bool = true) {
@@ -181,8 +186,23 @@ struct ReadRequest: Hashable, Sendable {
     }
 }
 
+/// Names events. A part left out stands for every one.
+struct EventPath: Hashable, Sendable {
+    var endpoint: EndpointID?
+    var cluster: ClusterID?
+    var event: UInt32?
+
+    init(tlv: TLVValue) throws(TLVError) {
+        if let value = tlv[1] { endpoint = try EndpointID(tlv: value) }
+        if let value = tlv[2] { cluster = try ClusterID(tlv: value) }
+        if let value = tlv[3] { event = try value.unsigned() }
+    }
+}
+
 struct SubscribeRequest: Hashable, Sendable {
     var read: ReadRequest
+    /// Only a device reads them.
+    var events: [EventPath] = []
     var keepsOthers: Bool
     /// Seconds.
     var minInterval: UInt16
@@ -207,6 +227,7 @@ struct SubscribeRequest: Hashable, Sendable {
         self.init(
             read: try ReadRequest(tlv, paths: 3, filtered: 7, versions: 8), keepsOthers: try tlv.field(0).boolean(),
             minInterval: try tlv.field(1).unsigned(), maxInterval: try tlv.field(2).unsigned())
+        for path in try tlv[4]?.elements() ?? [] { events.append(try EventPath(tlv: path)) }
     }
 }
 

@@ -4,10 +4,10 @@ import Testing
 @testable import Matter
 
 private let fast = SessionParameters(idleInterval: 20, activeInterval: 20)
-private let policy = MatterTestCredentials.attestationPolicy
+let policy = MatterTestCredentials.attestationPolicy
 
 /// A home in one process.
-private struct Home {
+struct Home {
     let network = LoopbackNetwork()
     let directory = LoopbackDirectory()
 
@@ -41,9 +41,9 @@ private struct Home {
     }
 }
 
-private func code() throws -> String { try Home.configuration().setupPayload().manualCode }
+func code() throws -> String { try Home.configuration().setupPayload().manualCode }
 
-private func status(_ body: () async throws -> Void) async -> InteractionStatus? {
+func status(_ body: () async throws -> Void) async -> InteractionStatus? {
     do {
         try await body()
         return .success
