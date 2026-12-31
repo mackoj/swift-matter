@@ -1,0 +1,586 @@
+/// The status codes of Operational Credentials (section 11.18.4.4).
+private enum CredentialStatus: UInt8 {
+    case ok = 0
+    case invalidPublicKey = 1
+    case invalidNodeID = 2
+    case invalidCertificate = 3
+    case missingRequest = 4
+    case tableFull = 5
+    case invalidAdministrator = 6
+    case fabricConflict = 9
+    case labelConflict = 10
+    case invalidFabricIndex = 11
+}
+
+/// The error codes of General Commissioning (section 11.10.5.1).
+private enum CommissioningError: UInt8 {
+    case ok = 0
+    case invalidAuthentication = 2
+    case noFailSafe = 3
+    case busyWithOtherAdministrator = 4
+
+    /// Every response of the cluster has these fields.
+    var tlv: TLVValue { .fields([0: rawValue.tlv, 1: .string("")]) }
+}
+
+private let maximumFabrics = 5
+
+/// The clusters of endpoint 0.
+extension MatterDevice {
+    static func descriptor(of id: EndpointID, in endpoints: [EndpointID: DeviceEndpoint]) -> ClusterServer {
+        var cluster = ClusterServer(id: Descriptor.id, revision: 2)
+        cluster.add(Descriptor.deviceTypes, endpoints[id]?.deviceTypes ?? [])
+        cluster.add(
+            Descriptor.serverClusters, ((endpoints[id]?.clusters.map(\.id) ?? []) + [Descriptor.id]).sorted())
+        cluster.add(Descriptor.clientClusters, [])
+        cluster.add(Descriptor.parts, id == 0 ? endpoints.keys.filter { $0 != 0 }.sorted() : [])
+        return cluster
+    }
+
+    static func rootEndpoint(_ configuration: DeviceConfiguration) -> DeviceEndpoint {
+        DeviceEndpoint(
+            id: 0, deviceTypes: [.init(id: 0x0016, revision: 3)],
+            clusters: [
+                accessControl(), basicInformation(configuration), generalCommissioning(), networkCommissioning(),
+                generalDiagnostics(), administratorCommissioning(), operationalCredentials(), groupKeyManagement(),
+            ])
+    }
+
+    private static func accessControl() -> ClusterServer {
+        var cluster = ClusterServer(id: 0x001f, revision: 2)
+        cluster.attributes[0x0000] = ClusterServer.AttributeServer(
+            source: .stored(.array([])), readPrivilege: .administer, writePrivilege: .administer, isPersistent: true,
+            sensitiveFields: [1, 2, 3, 4],
+            validate: { value in
+                let entries = try value.elements()
+                guard entries.count <= AccessControlEntry.maximumEntriesPerFabric else {
+                    throw InteractionStatus.resourceExhausted
+                }
+                for entry in entries {
+                    let parsed: AccessControlEntry
+                    do { parsed = try AccessControlEntry(tlv: entry) } catch { throw InteractionStatus.constraintError }
+                    try parsed.validate()
+                }
+            })
+        cluster.add(0x0002, .uint(UInt64(AccessControlEntry.maximumSubjects)))
+        cluster.add(0x0003, .uint(UInt64(AccessControlEntry.maximumTargets)))
+        cluster.add(0x0004, .uint(UInt64(AccessControlEntry.maximumEntriesPerFabric)))
+        return cluster
+    }
+
+    private static func basicInformation(_ configuration: DeviceConfiguration) -> ClusterServer {
+        var cluster = ClusterServer(id: BasicInformation.id, revision: 4)
+        // Data model revision 18 and specification 1.4.
+        cluster.add(0x0000, .uint(18))
+        cluster.add(BasicInformation.vendorName, configuration.vendorName)
+        cluster.add(BasicInformation.vendorID, configuration.vendorID)
+        cluster.add(BasicInformation.productName, configuration.productName)
+        cluster.add(BasicInformation.productID, configuration.productID)
+        cluster.add(
+            BasicInformation.nodeLabel, "", write: .manage, isPersistent: true, accepts: { $0.utf8.count <= 32 })
+        cluster.add(
+            BasicInformation.location, "XX", write: .administer, isPersistent: true, accepts: { $0.utf8.count == 2 })
+        cluster.add(BasicInformation.hardwareVersion, configuration.hardwareVersion)
+        cluster.add(0x0008, .string(configuration.hardwareVersionName))
+        cluster.add(BasicInformation.softwareVersion, configuration.softwareVersion)
+        cluster.add(BasicInformation.softwareVersionString, configuration.softwareVersionName)
+        cluster.add(BasicInformation.serialNumber, configuration.serialNumber)
+        cluster.add(0x0012, .string(configuration.uniqueID))
+        // Three sessions and three subscriptions per fabric, the least a device may offer.
+        cluster.add(0x0013, .fields([0: .uint(3), 1: .uint(3)]))
+        cluster.add(0x0015, .uint(0x0104_0000))
+        cluster.add(0x0016, .uint(1))
+        return cluster
+    }
+
+    private static func generalCommissioning() -> ClusterServer {
+        var cluster = ClusterServer(id: 0x0030, revision: 2)
+        cluster.add(Attribute<UInt64>(0x0030, 0x0000), 0, write: .administer)
+        // A fail-safe lasts 60 seconds by default and 900 in all.
+        cluster.add(0x0001, .fields([0: .uint(60), 1: .uint(900)]))
+        cluster.add(0x0002, .uint(0))
+        // Indoor and outdoor.
+        cluster.add(0x0003, .uint(2))
+        cluster.add(0x0004, .bool(true))
+        cluster.on(0x00, response: 0x01) { fields, context in
+            try await context.device.armFailSafe(
+                seconds: fields.field(0).unsigned(), breadcrumb: fields.field(1), context: context)
+        }
+        cluster.on(0x02, response: 0x03) { fields, context in
+            try await context.device.setRegulatoryConfiguration(fields)
+        }
+        cluster.on(0x04, response: 0x05) { _, context in try await context.device.completeCommissioning(context) }
+        return cluster
+    }
+
+    /// The device is on the network already, by means the library does not manage: it says it has an Ethernet link.
+    private static func networkCommissioning() -> ClusterServer {
+        var cluster = ClusterServer(id: 0x0031, revision: 2, features: 0x04)
+        cluster.add(0x0000, .uint(1), read: .administer)
+        cluster.add(
+            0x0001, .array([.fields([0: .bytes(Array("network".utf8)), 1: .bool(true)])]), read: .administer)
+        cluster.add(0x0004, .bool(true))
+        for attribute in [0x0005, 0x0006, 0x0007] as [AttributeID] {
+            cluster.add(attribute, .null, read: .administer)
+        }
+        return cluster
+    }
+
+    private static func generalDiagnostics() -> ClusterServer {
+        var cluster = ClusterServer(id: 0x0033, revision: 2)
+        cluster.add(0x0000, .array([]))
+        cluster.add(0x0001) { device, _ in device.rebootCount.tlv }
+        cluster.add(0x0002) { device, _ in
+            UInt64((ContinuousClock.now - device.startTime).components.seconds).tlv
+        }
+        cluster.add(0x0008, .bool(false))
+        cluster.on(0x00, privilege: .manage) { _, _ in throw InteractionStatus.constraintError }
+        cluster.on(0x01, response: 0x02, privilege: .operate) { _, context in
+            let (seconds, attoseconds) = (ContinuousClock.now - context.device.startTime).components
+            return .fields([0: .uint(UInt64(seconds) * 1000 + UInt64(attoseconds / 1_000_000_000_000_000)), 1: .null])
+        }
+        return cluster
+    }
+
+    private static func administratorCommissioning() -> ClusterServer {
+        var cluster = ClusterServer(id: 0x003c, revision: 1, features: 0x01)
+        cluster.add(0x0000) { device, _ in
+            .uint(device.window == nil ? 0 : device.window?.opener == nil ? 2 : 1)
+        }
+        cluster.add(0x0001) { device, _ in (device.window?.opener?.fabric).tlv }
+        cluster.add(0x0002) { device, _ in (device.window?.opener?.vendor).tlv }
+        cluster.on(0x00, isTimed: true) { fields, context in
+            try await context.device.openEnhancedWindow(fields, context: context)
+            return nil
+        }
+        cluster.on(0x01, isTimed: true) { fields, context in
+            try await context.device.openBasicWindow(seconds: fields.field(0).unsigned())
+            return nil
+        }
+        cluster.on(0x02, isTimed: true) { _, context in
+            try await context.device.revokeWindow()
+            return nil
+        }
+        return cluster
+    }
+
+    private static func operationalCredentials() -> ClusterServer {
+        var cluster = ClusterServer(id: 0x003e, revision: 1)
+        cluster.add(0x0000, read: .administer, sensitive: [1, 2]) { device, _ in
+            .array(
+                device.fabrics.map {
+                    .fields([
+                        1: .bytes($0.certificate.encoded), 2: $0.intermediate.map { .bytes($0.encoded) } ?? .null,
+                        0xfe: $0.index.tlv,
+                    ])
+                })
+        }
+        cluster.add(0x0001, sensitive: []) { device, _ in
+            .array(
+                device.fabrics.map {
+                    .fields([
+                        1: .bytes($0.root.publicKey), 2: $0.vendorID.tlv, 3: $0.fabricID.tlv, 4: $0.nodeID.tlv,
+                        5: .string($0.label), 0xfe: $0.index.tlv,
+                    ])
+                })
+        }
+        cluster.add(0x0002, .uint(UInt64(maximumFabrics)))
+        cluster.add(0x0003) { device, _ in .uint(UInt64(device.fabrics.count)) }
+        cluster.add(0x0004) { device, _ in
+            .array((device.fabrics.map(\.root) + [device.failSafe?.root].compactMap { $0 }).map { .bytes($0.encoded) })
+        }
+        cluster.add(0x0005) { _, fabric in (fabric ?? 0).tlv }
+
+        cluster.on(0x00, response: 0x01) { fields, context in
+            let elements = TLVValue.fields([
+                1: .bytes(context.device.attestation.declaration), 2: .bytes(try fields.field(0).octets(count: 32)),
+                3: .uint(0),
+            ])
+            return try await context.device.attest(elements, context)
+        }
+        cluster.on(0x02, response: 0x03) { fields, context in
+            switch try fields.field(0).unsigned(UInt8.self) {
+            case 1: .fields([0: .bytes(context.device.attestation.certificate)])
+            case 2: .fields([0: .bytes(context.device.attestation.intermediate)])
+            default: throw InteractionStatus.invalidCommand
+            }
+        }
+        cluster.on(0x04, response: 0x05) { fields, context in
+            let nonce = try fields.field(0).octets(count: 32)
+            let request = try await context.device.makeSigningRequest(
+                isForUpdate: fields[1]?.boolean() ?? false, context: context)
+            return try await context.device.attest(.fields([1: .bytes(request), 2: .bytes(nonce)]), context)
+        }
+        cluster.on(0x06, response: 0x08) { fields, context in
+            try await context.device.addFabric(fields, context: context)
+        }
+        cluster.on(0x07, response: 0x08) { fields, context in
+            try await context.device.updateFabric(fields, context: context)
+        }
+        cluster.on(0x09, response: 0x08) { fields, context in
+            try await context.device.updateLabel(fields.field(0).text(), context: context)
+        }
+        cluster.on(0x0a, response: 0x08) { fields, context in
+            try await context.device.removeFabric(FabricIndex(tlv: fields.field(0)), context: context)
+        }
+        cluster.on(0x0b) { fields, context in
+            try await context.device.addRoot(fields.field(0).octets(), context: context)
+            return nil
+        }
+        return cluster
+    }
+
+    /// Keeps the key sets that administrators write. The library does not take part in group messaging.
+    private static func groupKeyManagement() -> ClusterServer {
+        var cluster = ClusterServer(id: 0x003f, revision: 2)
+        cluster.attributes[0x0000] = ClusterServer.AttributeServer(
+            source: .stored(.array([])), writePrivilege: .manage, isPersistent: true, sensitiveFields: [],
+            validate: { value in
+                // MaxGroupsPerFabric is zero.
+                guard try value.elements().isEmpty else { throw InteractionStatus.resourceExhausted }
+            })
+        cluster.add(0x0001, .array([]))
+        cluster.add(0x0002, .uint(0))
+        cluster.add(0x0003, .uint(1))
+        cluster.on(0x00) { fields, context in
+            try await context.device.writeKeySet(fields.field(0), context: context)
+            return nil
+        }
+        cluster.on(0x01, response: 0x02) { fields, context in
+            let id = try fields.field(0).unsigned(UInt16.self)
+            let sets = try await context.device.keySets(context)
+            guard case .structure(let members)? = sets[id] else { throw InteractionStatus.notFound }
+            // The keys never leave the device.
+            let hidden = members.map {
+                [2, 4, 6].map(TLVTag.context).contains($0.tag) ? TLVElement(tag: $0.tag, value: .null) : $0
+            }
+            return .fields([0: .structure(hidden)])
+        }
+        cluster.on(0x03) { fields, context in
+            try await context.device.removeKeySet(fields.field(0).unsigned(), context: context)
+            return nil
+        }
+        cluster.on(0x04, response: 0x05) { _, context in
+            .fields([0: Array(try await context.device.keySets(context).keys).sorted().tlv])
+        }
+        return cluster
+    }
+}
+
+// MARK: - Commands
+
+extension MatterDevice {
+    private func markFabricsChanged() {
+        for attribute in [0, 1, 3, 4] as [AttributeID] {
+            markChanged(AttributePath(endpoint: 0, cluster: 0x003e, attribute: attribute))
+        }
+    }
+
+    private func setBreadcrumb(_ value: TLVValue) {
+        setValue(value, at: AttributePath(endpoint: 0, cluster: 0x0030, attribute: 0x0000))
+    }
+
+    // General Commissioning
+
+    fileprivate func armFailSafe(
+        seconds: UInt16, breadcrumb: TLVValue, context: CommandContext
+    ) async throws -> TLVValue {
+        let isCommissioning = await layer.session(context.session)?.peer == .commissioning
+        if let failSafe {
+            guard isCommissioning || failSafe.fabric == context.fabric else {
+                return CommissioningError.busyWithOtherAdministrator.tlv
+            }
+        } else if window != nil, !isCommissioning {
+            // The window is for the newcomer.
+            return CommissioningError.busyWithOtherAdministrator.tlv
+        }
+        guard seconds > 0 else {
+            await expireFailSafe()
+            return CommissioningError.ok.tlv
+        }
+        if failSafe == nil {
+            failSafe = FailSafe(
+                fabrics: fabrics, accessControl: values[Self.accessControlPath] ?? .array([]),
+                groupKeySets: groupKeySets, fabric: context.fabric)
+        }
+        failSafe?.timer?.cancel()
+        failSafe?.timer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(Int(min(seconds, 900)))) } catch { return }
+            await self?.expireFailSafe()
+        }
+        setBreadcrumb(breadcrumb)
+        return CommissioningError.ok.tlv
+    }
+
+    /// Undoes what was done since the fail-safe was armed (section 11.10.7.2.2).
+    private func expireFailSafe() async {
+        guard let failSafe else { return }
+        failSafe.timer?.cancel()
+        self.failSafe = nil
+        let added = Set(fabrics.map(\.index)).subtracting(failSafe.fabrics.map(\.index))
+        fabrics = failSafe.fabrics
+        groupKeySets = failSafe.groupKeySets
+        setValue(failSafe.accessControl, at: Self.accessControlPath)
+        setBreadcrumb(.uint(0))
+        markFabricsChanged()
+        await layer.closeSessions {
+            if case .node(_, let fabric, _) = $0 { added.contains(fabric) } else { true }
+        }
+        try? await save()
+        try? await advertise()
+    }
+
+    fileprivate func setRegulatoryConfiguration(_ fields: TLVValue) throws -> TLVValue {
+        let configuration = try fields.field(0).unsigned(UInt8.self)
+        let country = try fields.field(1).text()
+        guard failSafe != nil else { return CommissioningError.noFailSafe.tlv }
+        guard configuration <= 2, country.utf8.count == 2 else { throw InteractionStatus.constraintError }
+        setValue(configuration.tlv, at: AttributePath(endpoint: 0, cluster: 0x0030, attribute: 0x0002))
+        setValue(country.tlv, at: AttributePath(BasicInformation.location, endpoint: 0))
+        setBreadcrumb(try fields.field(2))
+        return CommissioningError.ok.tlv
+    }
+
+    fileprivate func completeCommissioning(_ context: CommandContext) async throws -> TLVValue {
+        guard let failSafe else { return CommissioningError.noFailSafe.tlv }
+        guard case .node(_, let fabric, _)? = await layer.session(context.session)?.peer, fabric == failSafe.fabric
+        else { return CommissioningError.invalidAuthentication.tlv }
+        failSafe.timer?.cancel()
+        self.failSafe = nil
+        setBreadcrumb(.uint(0))
+        try await save()
+        await closeWindow()
+        await layer.closeSessions { $0 == .commissioning }
+        return CommissioningError.ok.tlv
+    }
+
+    // Administrator Commissioning
+
+    /// The cluster's codes: 2 busy, 3 bad parameters, 4 no window.
+    private static func windowError(_ code: UInt8) -> MatterError { .status(.failure, clusterCode: code) }
+
+    fileprivate func openEnhancedWindow(_ fields: TLVValue, context: CommandContext) async throws {
+        let seconds = try fields.field(0).unsigned(UInt16.self)
+        let discriminator = try fields.field(2).unsigned(UInt16.self)
+        let iterations = try fields.field(3).unsigned(UInt32.self)
+        guard window == nil, failSafe == nil else { throw Self.windowError(2) }
+        guard let index = context.fabric, let fabric = fabrics.first(where: { $0.index == index }) else {
+            throw InteractionStatus.unsupportedAccess
+        }
+        guard (180...900).contains(seconds), discriminator < 4096 else { throw InteractionStatus.invalidCommand }
+        guard
+            let verifier = try? PasscodeVerifier(
+                serialized: fields.field(1).octets(), salt: fields.field(4).octets(), iterations: iterations)
+        else { throw Self.windowError(3) }
+        openWindow(
+            verifier: verifier, discriminator: discriminator, opener: (index, fabric.vendorID),
+            for: .seconds(Int(seconds)))
+        try await advertise()
+    }
+
+    fileprivate func openBasicWindow(seconds: UInt16) async throws {
+        guard window == nil, failSafe == nil else { throw Self.windowError(2) }
+        guard (180...900).contains(seconds) else { throw InteractionStatus.invalidCommand }
+        try await openCommissioningWindow(for: .seconds(Int(seconds)))
+    }
+
+    fileprivate func revokeWindow() async throws {
+        guard window != nil else { throw Self.windowError(4) }
+        await closeWindow()
+        await expireFailSafe()
+    }
+
+    // Operational Credentials
+
+    private static func response(
+        _ status: CredentialStatus, fabric: FabricIndex? = nil, _ text: String = ""
+    ) -> TLVValue {
+        .fields([0: status.rawValue.tlv, 1: fabric?.tlv, 2: .string(text)])
+    }
+
+    /// Signs elements with the attestation key, for this session only.
+    fileprivate func attest(_ elements: TLVValue, _ context: CommandContext) async throws -> TLVValue {
+        guard let session = await layer.session(context.session) else { throw MatterError.closed }
+        let bytes = elements.encoded()
+        let signature = try await attestation.sign(bytes + session.attestationChallenge)
+        return .fields([0: .bytes(bytes), 1: .bytes(signature)])
+    }
+
+    fileprivate func makeSigningRequest(isForUpdate: Bool, context: CommandContext) async throws -> [UInt8] {
+        guard let failSafe else { throw InteractionStatus.failsafeRequired }
+        guard !failSafe.isUsed else { throw InteractionStatus.constraintError }
+        if isForUpdate, await layer.session(context.session)?.peer == .commissioning {
+            throw InteractionStatus.invalidCommand
+        }
+        let key = SigningKey()
+        self.failSafe?.key = (key, isForUpdate)
+        return try SigningRequest.encode(key: key)
+    }
+
+    fileprivate func addRoot(_ encoded: [UInt8], context: CommandContext) throws {
+        guard let failSafe else { throw InteractionStatus.failsafeRequired }
+        guard failSafe.root == nil, !failSafe.isUsed else { throw InteractionStatus.constraintError }
+        guard let root = try? MatterCertificate(encoded: encoded), (try? root.checkIsSelfSignedRoot()) != nil else {
+            throw InteractionStatus.invalidCommand
+        }
+        self.failSafe?.root = root
+        markChanged(AttributePath(endpoint: 0, cluster: 0x003e, attribute: 0x0004))
+    }
+
+    fileprivate func addFabric(_ fields: TLVValue, context: CommandContext) async throws -> TLVValue {
+        guard let failSafe else { throw InteractionStatus.failsafeRequired }
+        guard !failSafe.isUsed else { throw InteractionStatus.constraintError }
+        let epochKey = try fields.field(2).octets(count: 16)
+        let administrator = try NodeID(tlv: fields.field(3))
+        let vendor = try VendorID(tlv: fields.field(4))
+        guard let key = failSafe.key, !key.isForUpdate else { return Self.response(.missingRequest) }
+        guard let root = failSafe.root else { return Self.response(.invalidCertificate, "no root certificate") }
+        guard administrator.isOperational || (administrator.authenticatedTag.map { $0 & 0xffff != 0 } ?? false) else {
+            return Self.response(.invalidAdministrator)
+        }
+        guard
+            let index = (1...254).lazy.map(FabricIndex.init(rawValue:)).first(where: { candidate in
+                !fabrics.contains { $0.index == candidate }
+            }), fabrics.count < maximumFabrics
+        else { return Self.response(.tableFull) }
+
+        let fabric: Fabric
+        switch Self.fabric(fields, index: index, root: root, key: key.key, epochKey: epochKey, vendor: vendor) {
+        case .success(let value): fabric = value
+        case .failure(let refusal): return refusal.response
+        }
+        guard !fabrics.contains(where: { $0.root.publicKey == root.publicKey && $0.fabricID == fabric.fabricID }) else {
+            return Self.response(.fabricConflict)
+        }
+        fabrics.append(fabric)
+        self.failSafe?.isUsed = true
+        self.failSafe?.fabric = index
+        guard case .array(let entries)? = values[Self.accessControlPath] else { throw InteractionStatus.failure }
+        setValue(
+            .array(entries + [AccessControlEntry.administrator(administrator, fabric: index).tlv]),
+            at: Self.accessControlPath)
+        groupKeySets[index] = [0: .fields([0: .uint(0), 1: .uint(0), 2: .bytes(epochKey), 3: .uint(0)])]
+        markFabricsChanged()
+        try await advertise()
+        return Self.response(.ok, fabric: index)
+    }
+
+    private struct Refusal: Error {
+        var response: TLVValue
+    }
+
+    /// Checks the certificates of AddNOC or UpdateNOC.
+    private static func fabric(
+        _ fields: TLVValue, index: FabricIndex, root: MatterCertificate, key: SigningKey, epochKey: [UInt8],
+        vendor: VendorID, label: String = ""
+    ) -> Result<Fabric, Refusal> {
+        do {
+            let certificate = try MatterCertificate(encoded: fields.field(0).octets())
+            let intermediate = try fields[1].map { try MatterCertificate(encoded: $0.octets()) }
+            guard certificate.publicKey == key.publicKey else {
+                return .failure(Refusal(response: response(.invalidPublicKey)))
+            }
+            return .success(
+                try Fabric(
+                    index: index, root: root, intermediate: intermediate, certificate: certificate, key: key,
+                    epochKey: epochKey, vendorID: vendor, label: label))
+        } catch MatterError.invalidCertificate(let reason) {
+            return .failure(Refusal(response: response(.invalidCertificate, reason)))
+        } catch {
+            return .failure(Refusal(response: response(.invalidCertificate)))
+        }
+    }
+
+    fileprivate func updateFabric(_ fields: TLVValue, context: CommandContext) async throws -> TLVValue {
+        guard let failSafe else { throw InteractionStatus.failsafeRequired }
+        guard !failSafe.isUsed, failSafe.root == nil else { throw InteractionStatus.constraintError }
+        guard let key = failSafe.key, key.isForUpdate else { return Self.response(.missingRequest) }
+        guard let position = fabrics.firstIndex(where: { $0.index == context.fabric }) else {
+            return Self.response(.invalidFabricIndex)
+        }
+        let old = fabrics[position]
+        switch Self.fabric(
+            fields, index: old.index, root: old.root, key: key.key, epochKey: old.epochKey, vendor: old.vendorID,
+            label: old.label)
+        {
+        case .failure(let refusal): return refusal.response
+        case .success(let new):
+            guard new.fabricID == old.fabricID else { return Self.response(.invalidCertificate) }
+            fabrics[position] = new
+            self.failSafe?.isUsed = true
+            markFabricsChanged()
+            try await advertise()
+            return Self.response(.ok, fabric: new.index)
+        }
+    }
+
+    fileprivate func updateLabel(_ label: String, context: CommandContext) async throws -> TLVValue {
+        guard label.utf8.count <= 32 else { throw InteractionStatus.constraintError }
+        guard let position = fabrics.firstIndex(where: { $0.index == context.fabric }) else {
+            return Self.response(.invalidFabricIndex)
+        }
+        guard label.isEmpty || !fabrics.contains(where: { $0.label == label && $0.index != context.fabric }) else {
+            return Self.response(.labelConflict)
+        }
+        fabrics[position].label = label
+        markFabricsChanged()
+        try await save()
+        return Self.response(.ok, fabric: context.fabric)
+    }
+
+    fileprivate func removeFabric(_ index: FabricIndex, context: CommandContext) async throws -> TLVValue {
+        guard fabrics.contains(where: { $0.index == index }) else { return Self.response(.invalidFabricIndex) }
+        try await removeFabric(index, keeping: context.session)
+        if index == context.fabric {
+            // The answer goes out first, on the session that is about to end.
+            let layer = layer
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                await layer.closeSessions { if case .node(_, index, _) = $0 { true } else { false } }
+            }
+        }
+        return Self.response(.ok, fabric: index)
+    }
+
+    func removeFabric(_ index: FabricIndex, keeping session: SessionKey?) async throws {
+        fabrics.removeAll { $0.index == index }
+        groupKeySets[index] = nil
+        for path in [Self.accessControlPath, AttributePath(endpoint: 0, cluster: 0x003f, attribute: 0x0000)] {
+            guard case .array(let items)? = values[path] else { continue }
+            setValue(.array(items.filter { $0[0xfe] != index.tlv }), at: path)
+        }
+        markFabricsChanged()
+        await layer.closeSessions(except: session) { if case .node(_, index, _) = $0 { true } else { false } }
+        try await save()
+        // Without a fabric, nobody could open the window again.
+        if fabrics.isEmpty, window == nil { try await openCommissioningWindow(for: configuration.commissioningTimeout) }
+        try await advertise()
+    }
+
+    // Group Key Management
+
+    fileprivate func keySets(_ context: CommandContext) throws -> [UInt16: TLVValue] {
+        guard let fabric = context.fabric else { throw InteractionStatus.unsupportedAccess }
+        return groupKeySets[fabric] ?? [:]
+    }
+
+    fileprivate func writeKeySet(_ set: TLVValue, context: CommandContext) async throws {
+        guard let fabric = context.fabric else { throw InteractionStatus.unsupportedAccess }
+        // MaxGroupKeysPerFabric is 1, and the identity protection key takes it.
+        guard try set.field(0).unsigned(UInt16.self) == 0 else { throw InteractionStatus.resourceExhausted }
+        let key = try set.field(2).octets(count: 16)
+        guard let position = fabrics.firstIndex(where: { $0.index == fabric }) else { throw InteractionStatus.notFound }
+        let old = fabrics[position]
+        fabrics[position] = try Fabric(
+            index: old.index, root: old.root, intermediate: old.intermediate, certificate: old.certificate,
+            key: old.key, epochKey: key, vendorID: old.vendorID, label: old.label)
+        groupKeySets[fabric, default: [:]][0] = set
+        try await save()
+    }
+
+    fileprivate func removeKeySet(_ id: UInt16, context: CommandContext) throws {
+        // The identity protection key stays, and there is no other.
+        guard id != 0 else { throw InteractionStatus.invalidCommand }
+        throw InteractionStatus.notFound
+    }
+}

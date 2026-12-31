@@ -1,0 +1,149 @@
+/// How fast a node answers, which paces retransmissions to it (section 4.13.1).
+public struct SessionParameters: Hashable, Sendable {
+    /// Milliseconds between retransmissions to a node that may be asleep.
+    public var idleInterval: UInt32
+    /// Milliseconds between retransmissions to a node that was heard recently.
+    public var activeInterval: UInt32
+    /// Milliseconds a node stays awake after it was last active.
+    public var activeThreshold: UInt16
+
+    public init(idleInterval: UInt32 = 500, activeInterval: UInt32 = 300, activeThreshold: UInt16 = 4000) {
+        self.idleInterval = idleInterval
+        self.activeInterval = activeInterval
+        self.activeThreshold = activeThreshold
+    }
+
+    var tlv: TLVValue {
+        .fields([
+            1: .uint(UInt64(idleInterval)), 2: .uint(UInt64(activeInterval)), 3: .uint(UInt64(activeThreshold)),
+        ])
+    }
+
+    /// What a peer sent, with the defaults for what it left out.
+    init(tlv: TLVValue?) throws(TLVError) {
+        self.init()
+        // An hour bounds what a hostile peer can make us wait for.
+        if let value = tlv?[1] { idleInterval = min(try value.unsigned(), 3_600_000) }
+        if let value = tlv?[2] { activeInterval = min(try value.unsigned(), 3_600_000) }
+        if let value = tlv?[3] { activeThreshold = try value.unsigned() }
+    }
+}
+
+/// Tells new messages from repeated ones (section 4.6.5).
+struct ReplayWindow: Hashable, Sendable {
+    private var highest: UInt32?
+    /// Bit n is set once `highest - 1 - n` was received.
+    private var seen: UInt32 = 0
+
+    /// Returns whether `counter` is new, and records it.
+    ///
+    /// - Parameter isLenient: unencrypted counters restart with the sender, so one far behind counts as new.
+    mutating func accept(_ counter: UInt32, isLenient: Bool = false) -> Bool {
+        guard let highest else {
+            self.highest = counter
+            return true
+        }
+        if counter > highest {
+            let shift = counter - highest
+            seen = shift > 32 ? 0 : (shift == 32 ? 0 : seen << shift) | 1 << (shift - 1)
+            self.highest = counter
+            return true
+        }
+        if counter == highest { return false }
+        let position = highest - counter - 1
+        guard position < 32 else {
+            guard isLenient else { return false }
+            self.highest = counter
+            seen = 0
+            return true
+        }
+        defer { seen |= 1 << position }
+        return seen >> position & 1 == 0
+    }
+}
+
+/// The keys two nodes agreed on (sections 4.14.1.4 and 4.14.2.6).
+struct SessionKeys: Hashable, Sendable {
+    var initiatorToResponder: [UInt8]
+    var responderToInitiator: [UInt8]
+    /// Binds a device's attestation to the session.
+    var attestationChallenge: [UInt8]
+
+    /// - Parameter derived: 48 bytes of key material.
+    init(derived: [UInt8]) {
+        initiatorToResponder = Array(derived[0..<16])
+        responderToInitiator = Array(derived[16..<32])
+        attestationChallenge = Array(derived[32..<48])
+    }
+}
+
+/// Who is at the other end of a secure session.
+enum SessionPeer: Hashable, Sendable {
+    /// Someone who knows the setup code, during commissioning.
+    case commissioning
+    /// A node of a fabric, proved by its certificate.
+    case node(NodeID, fabric: FabricIndex, authenticatedTags: [UInt32])
+}
+
+struct SecureSession: Sendable {
+    let localID: UInt16
+    let peerID: UInt16
+    let peer: SessionPeer
+    /// Zero for a session opened with a passcode.
+    let localNode: NodeID
+    let attestationChallenge: [UInt8]
+    let sendCipher: AESCCM
+    let receiveCipher: AESCCM
+    var parameters: SessionParameters
+    var address: PeerAddress
+    var counter = UInt32.random(in: 1...0x0fff_ffff)
+    var window = ReplayWindow()
+    var lastHeard: ContinuousClock.Instant
+    var lastUsed: ContinuousClock.Instant
+
+    init(
+        localID: UInt16, peerID: UInt16, peer: SessionPeer, localNode: NodeID, keys: SessionKeys, isInitiator: Bool,
+        parameters: SessionParameters, address: PeerAddress
+    ) {
+        self.localID = localID
+        self.peerID = peerID
+        self.peer = peer
+        self.localNode = localNode
+        attestationChallenge = keys.attestationChallenge
+        sendCipher = AESCCM(key: isInitiator ? keys.initiatorToResponder : keys.responderToInitiator)
+        receiveCipher = AESCCM(key: isInitiator ? keys.responderToInitiator : keys.initiatorToResponder)
+        self.parameters = parameters
+        self.address = address
+        lastHeard = .now
+        lastUsed = .now
+    }
+
+    /// The node identifier that goes in the nonce of messages from the peer.
+    private var peerNode: NodeID { if case .node(let id, _, _) = peer { id } else { 0 } }
+
+    mutating func seal(_ message: Message) throws(MatterError) -> (bytes: [UInt8], counter: UInt32) {
+        // A counter must never repeat under one key: a session ends instead (section 4.6.1.1).
+        guard counter < .max else { throw .closed }
+        counter += 1
+        let header = MessageHeader(sessionID: peerID, counter: counter)
+        do {
+            let sealed = try sendCipher.seal(
+                message.encoded, nonce: Self.nonce(header, node: localNode), authenticating: header.encoded)
+            return (header.encoded + sealed, counter)
+        } catch {
+            throw .protocolViolation("message too large")
+        }
+    }
+
+    func open(_ payload: [UInt8], header: MessageHeader, headerBytes: [UInt8]) -> Message? {
+        let nonce = Self.nonce(header, node: peerNode)
+        guard payload.count <= 0xffff,
+            let plain = try? receiveCipher.open(payload, nonce: nonce, authenticating: headerBytes)
+        else { return nil }
+        return Message(plain)
+    }
+
+    private static func nonce(_ header: MessageHeader, node: NodeID) -> [UInt8] {
+        [header.securityFlags] + header.counter.littleEndianBytes + node.rawValue.littleEndianBytes
+    }
+}

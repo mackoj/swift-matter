@@ -1,0 +1,26 @@
+# Agent notes
+
+`swift-matter` is a Swift library, not an app: the Matter smart-home protocol, as a controller and as a device. Usage is in `README.md`.
+
+Read `CONSTRAINTS.md` before writing code. Do not weaken it to make a change pass.
+
+## Project conventions
+- Consult `GLOSSARY.md` for domain terms and `CODING_STANDARDS.md` for review rules.
+- Before the first edit of any task, create a sibling worktree on its own branch: `git worktree add -b <topic> ../swift-matter-<topic> main`, and make every change there. The main checkout stays clean on `main`.
+- The Matter core and application cluster specifications are the source of truth; cite the section a change follows. Where the text is ambiguous, follow the SDK (connectedhomeip), which every shipping device runs, and say so in a comment.
+
+## How to work
+- **Plan first.** For a change spanning several files or with more than one reasonable reading, state your assumptions and a short plan (`step → verify: check`), then wait for approval. Name what is unclear instead of guessing.
+- **Test first.** A bug gets a failing test that reproduces it; a feature gets a test that exercises it; a refactor keeps every existing test green before and after.
+- **Smallest diff.** Every changed line traces to the request. Remove what your change orphans; mention, rather than delete, pre-existing dead code.
+
+## Docs travel with code
+`README.md` is the user documentation and DocC comments are the API reference. Update both in the same change as any API or behaviour change. `Tests/MatterNIOTests/ReadmeTests.swift` mirrors the README snippets, so a changed snippet changes its test.
+
+## Build and test
+- `swift build` and `swift test`; one test with `swift test --filter <Suite>/<test>`. Pipe through `xcsift` for compact errors.
+- Format before handing back Swift changes, with the Swift 6.3 toolchain's swift-format, whose line wrapping the format check expects: `swiftly run swift-format format --in-place --parallel --recursive Sources Tests Package.swift Interop/Sources Interop/Package.swift +6.3`.
+- `Interop/run.sh` runs the library against the Matter SDK in Linux containers, in both directions. Passing against ourselves proves little: the SDK reads attributes back in another order, for one.
+
+## Agent skills
+Issues live in GitHub Issues (`docs/agents/issue-tracker.md`), with the default triage labels (`docs/agents/triage-labels.md`). Domain docs: `docs/agents/domain.md`.

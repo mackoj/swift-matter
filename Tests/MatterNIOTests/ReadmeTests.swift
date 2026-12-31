@@ -1,0 +1,117 @@
+import Matter
+import MatterNIO
+import MatterTestCredentials
+import Testing
+
+/// The README's snippets. They compile here; those that need a network don't run.
+private func controlADevice(policy: AttestationPolicy) async throws {
+    let authority = try FabricAuthority(vendorID: .test)
+
+    let controller = MatterController(
+        authority: authority, transport: try await UDPTransport(), discovery: try await MulticastDiscovery())
+    await controller.start()
+
+    let light = try await controller.commission(code: "34970112332", attestation: policy)
+
+    try await light.invoke(OnOff.Toggle(), endpoint: 1)
+    let isOn = try await light.read(OnOff.onOff, endpoint: 1)
+    print(isOn)
+
+    for try await isOn in light.values(of: OnOff.onOff, endpoint: 1) {
+        print("the light is", isOn ? "on" : "off")
+    }
+}
+
+private struct Lamp {
+    var isOn = false
+}
+
+private func beADevice(storage: any MatterStorage) async throws {
+    var lamp = Lamp()
+    let configuration = DeviceConfiguration(
+        vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "0001",
+        uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+
+    let device = try await MatterDevice(
+        configuration: configuration, endpoints: [.onOffLight(id: 1), .temperatureSensor(id: 2)],
+        attestation: MatterTestCredentials.deviceAttestation(),
+        transport: UDPTransport(port: UDPTransport.matterPort), discovery: MulticastDiscovery(), storage: storage)
+    try await device.start()
+    print("Scan or type:", try configuration.setupPayload().qrCode ?? "", try configuration.setupPayload().manualCode)
+
+    try await device.set(TemperatureMeasurement.measuredValue, to: 2150, endpoint: 2)
+
+    for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) {
+        lamp.isOn = isOn
+    }
+}
+
+private enum Fan {
+    static let id: ClusterID = 0xfff1_fc00
+    static let speed = Attribute<UInt8>(id, 0x0000)
+
+    struct Boost: FieldlessCommand {
+        static let cluster = Fan.id
+        static let id: CommandID = 0x00
+    }
+}
+
+private struct NoStorage: MatterStorage {
+    func load() -> [UInt8]? { nil }
+    func save(_ bytes: [UInt8]) {}
+}
+
+private struct NoDiscovery: MatterDiscovery {
+    func advertise(_ advertisements: [MatterAdvertisement], port: UInt16) {}
+    func commissionableNodes() -> AsyncStream<CommissionableNode> { AsyncStream { $0.finish() } }
+    func addresses(of node: NodeID, compressedFabricID: UInt64) -> AsyncStream<[PeerAddress]> {
+        AsyncStream { $0.finish() }
+    }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct ReadmeTests {
+    @Test func aClusterOfOnesOwnWorksFromAController() async throws {
+        // Given
+        var cluster = ClusterServer(id: Fan.id, revision: 1)
+        cluster.add(Fan.speed, 0, write: .operate, isPersistent: true, accepts: { $0 <= 10 })
+        cluster.on(Fan.Boost.self) { _, context in
+            try await context.set(Fan.speed, to: 10)
+            return NoFields()
+        }
+        let fan = DeviceEndpoint(
+            id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), cluster])
+        let configuration = DeviceConfiguration(
+            vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Fan", serialNumber: "0001",
+            uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+        let socket = try await UDPTransport()
+        let device = try await MatterDevice(
+            configuration: configuration, endpoints: [fan], attestation: MatterTestCredentials.deviceAttestation(),
+            transport: socket, discovery: NoDiscovery(), storage: NoStorage())
+        try await device.start()
+        let controller = MatterController(
+            authority: try FabricAuthority(vendorID: .test), transport: try await UDPTransport(),
+            discovery: NoDiscovery())
+        await controller.start()
+        let node = try await controller.commission(
+            configuration.setupPayload(), at: PeerAddress(host: "::1", port: socket.localPort),
+            attestation: MatterTestCredentials.attestationPolicy)
+
+        // When
+        try await node.invoke(Fan.Boost(), endpoint: 1)
+
+        // Then
+        #expect(try await node.read(Fan.speed, endpoint: 1) == 10)
+        try await node.write(Fan.speed, 3, endpoint: 1)
+        #expect(await device.value(of: Fan.speed, endpoint: 1) == 3)
+        await #expect(throws: MatterError.status(.constraintError, clusterCode: nil)) {
+            try await node.write(Fan.speed, 11, endpoint: 1)
+        }
+        await controller.stop()
+        await device.stop()
+    }
+
+    @Test func theSnippetsCompile() {
+        _ = controlADevice
+        _ = beADevice
+    }
+}

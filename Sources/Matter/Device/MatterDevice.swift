@@ -1,0 +1,405 @@
+/// Keeps a device's fabrics and settings across restarts. The bytes hold private keys: protect them.
+public protocol MatterStorage: Sendable {
+    /// What was last saved, or `nil` the first time.
+    func load() async throws -> [UInt8]?
+    /// Replaces what is stored, in full or not at all.
+    func save(_ bytes: [UInt8]) async throws
+}
+
+/// What a device says about itself, and its setup code.
+public struct DeviceConfiguration: Hashable, Sendable {
+    public var vendorID: VendorID
+    public var productID: ProductID
+    public var vendorName: String
+    public var productName: String
+    public var serialNumber: String
+    /// Tells this device apart, for controllers. It must not change nor reveal the serial number.
+    public var uniqueID: String
+    public var hardwareVersion: UInt16 = 1
+    public var hardwareVersionName = "1"
+    public var softwareVersion: UInt32 = 1
+    public var softwareVersionName = "1.0"
+    /// The setup passcode. It must be different on every unit of a product.
+    public var passcode: UInt32
+    /// 12 bits that tell the units waiting to be commissioned apart.
+    public var discriminator: UInt16
+    /// How long a new device can be commissioned after it starts.
+    public var commissioningTimeout = Duration.seconds(900)
+    public var sessionParameters = SessionParameters()
+
+    public init(
+        vendorID: VendorID, productID: ProductID, vendorName: String, productName: String, serialNumber: String,
+        uniqueID: String, passcode: UInt32, discriminator: UInt16
+    ) {
+        self.vendorID = vendorID
+        self.productID = productID
+        self.vendorName = vendorName
+        self.productName = productName
+        self.serialNumber = serialNumber
+        self.uniqueID = uniqueID
+        self.passcode = passcode
+        self.discriminator = discriminator
+    }
+
+    /// The codes to print on the device. Throws when the passcode is not allowed.
+    public func setupPayload() throws(MatterError) -> SetupPayload {
+        guard discriminator < 4096 else { throw .invalidSetupCode }
+        return try SetupPayload(
+            passcode: passcode, discriminator: .long(discriminator), vendorID: vendorID, productID: productID)
+    }
+}
+
+/// A Matter device: it can be commissioned by any controller, answers its reads and commands, and reports its changes.
+///
+/// Keep a reference to it: it answers for as long as it exists.
+///
+/// ```swift
+/// let device = try await MatterDevice(
+///     configuration: configuration, endpoints: [.onOffLight(id: 1)], attestation: attestation,
+///     transport: transport, discovery: discovery, storage: storage)
+/// try await device.start()
+/// for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) { led.isOn = isOn }
+/// ```
+public actor MatterDevice {
+    struct FailSafe {
+        var fabrics: [Fabric]
+        var accessControl: TLVValue
+        var groupKeySets: [FabricIndex: [UInt16: TLVValue]]
+        /// The fabric that armed it, or that was added under it.
+        var fabric: FabricIndex?
+        var root: MatterCertificate?
+        var key: (key: SigningKey, isForUpdate: Bool)?
+        /// A fabric was added or updated.
+        var isUsed = false
+        var timer: Task<Void, Never>?
+    }
+
+    struct CommissioningWindow {
+        var verifier: PasscodeVerifier
+        var discriminator: UInt16
+        /// Set when an administrator opened it, with the vendor that manages its fabric.
+        var opener: (fabric: FabricIndex, vendor: VendorID)?
+        var failures = 0
+        var timer: Task<Void, Never>?
+    }
+
+    struct Subscription {
+        var session: UInt16
+        var peer: SessionPeer
+        var request: ReadRequest
+        var minInterval: Duration
+        var maxInterval: Duration
+        var isActive = false
+        var isReporting = false
+        var changed: Set<AttributePath> = []
+        var lastReport = ContinuousClock.now
+        var timer: Task<Void, Never>?
+    }
+
+    public nonisolated let configuration: DeviceConfiguration
+    let endpoints: [EndpointID: DeviceEndpoint]
+    let attestation: DeviceAttestation
+    let layer: MessageLayer
+    let discovery: any MatterDiscovery
+    let port: UInt16
+    private let storage: any MatterStorage
+    private let defaultVerifier: PasscodeVerifier
+
+    var fabrics: [Fabric] = []
+    /// Keyed by complete paths.
+    var values: [AttributePath: TLVValue] = [:]
+    var groupKeySets: [FabricIndex: [UInt16: TLVValue]] = [:]
+    var rebootCount: UInt16 = 0
+    /// Keyed by the paths of clusters.
+    var versions: [AttributePath: UInt32] = [:]
+    var failSafe: FailSafe?
+    var window: CommissioningWindow?
+    var isPairing = false
+    var subscriptions: [UInt32: Subscription] = [:]
+    let startTime = ContinuousClock.now
+    private var observers: [Int: (path: AttributePath, continuation: AsyncStream<TLVValue>.Continuation)] = [:]
+    private var nextObserver = 0
+    private var identifying: [EndpointID: Task<Void, Never>] = [:]
+    private var saving: Task<Void, any Error>?
+    private var isStarted = false
+
+    static let accessControlPath = AttributePath(endpoint: 0, cluster: 0x001f, attribute: 0x0000)
+
+    /// Restores the device from `storage`. Call ``start()`` to make it reachable.
+    public init(
+        configuration: DeviceConfiguration, endpoints: [DeviceEndpoint], attestation: DeviceAttestation,
+        transport: any MatterTransport, discovery: any MatterDiscovery, storage: any MatterStorage
+    ) async throws {
+        _ = try configuration.setupPayload()
+        self.configuration = configuration
+        self.attestation = attestation
+        self.discovery = discovery
+        self.storage = storage
+        port = transport.localPort
+        layer = MessageLayer(transport: transport, parameters: configuration.sessionParameters)
+        defaultVerifier = try PasscodeVerifier(passcode: configuration.passcode)
+
+        var all: [EndpointID: DeviceEndpoint] = [:]
+        for endpoint in [Self.rootEndpoint(configuration)] + endpoints {
+            precondition(all[endpoint.id] == nil, "two endpoints with the same identifier")
+            all[endpoint.id] = endpoint
+        }
+        for id in all.keys { all[id]!.clusters.append(Self.descriptor(of: id, in: all)) }
+        self.endpoints = all
+        for endpoint in all.values {
+            for cluster in endpoint.clusters {
+                versions[AttributePath(endpoint: endpoint.id, cluster: cluster.id)] = .random(in: 0 ... .max)
+                for (id, attribute) in cluster.attributes {
+                    if case .stored(let value) = attribute.source {
+                        values[AttributePath(endpoint: endpoint.id, cluster: cluster.id, attribute: id)] = value
+                    }
+                }
+            }
+        }
+        if let bytes = try await storage.load() { try restore(bytes) }
+        rebootCount &+= 1
+    }
+
+    // MARK: Life
+
+    /// Starts to answer, and to advertise the device. A device without a fabric waits to be commissioned, for
+    /// ``DeviceConfiguration/commissioningTimeout``.
+    public func start() async throws {
+        guard !isStarted else { return }
+        isStarted = true
+        await layer.start { [weak self] exchange, message in await self?.handle(message, on: exchange) }
+        try await save()
+        if fabrics.isEmpty {
+            openWindow(verifier: defaultVerifier, discriminator: configuration.discriminator, opener: nil, for: nil)
+        }
+        try await advertise()
+    }
+
+    /// Closes the sessions and stops advertising. The device can't be started again.
+    public func stop() async {
+        window?.timer?.cancel()
+        failSafe?.timer?.cancel()
+        for id in subscriptions.keys { subscriptions[id]?.timer?.cancel() }
+        subscriptions = [:]
+        for task in identifying.values { task.cancel() }
+        for observer in observers.values { observer.continuation.finish() }
+        observers = [:]
+        try? await discovery.advertise([], port: port)
+        await layer.stop()
+        _ = await saving?.result
+    }
+
+    /// The fabrics the device belongs to.
+    public var fabricIDs: [FabricID] { fabrics.map(\.fabricID) }
+
+    /// Lets another controller commission the device with its printed code, such as after a press on a button.
+    public func openCommissioningWindow(for duration: Duration = .seconds(900)) async throws {
+        openWindow(
+            verifier: defaultVerifier, discriminator: configuration.discriminator, opener: nil, for: duration)
+        try await advertise()
+    }
+
+    /// Leaves every fabric, and waits to be commissioned again.
+    public func factoryReset() async throws {
+        failSafe?.timer?.cancel()
+        failSafe = nil
+        for fabric in fabrics { try await removeFabric(fabric.index, keeping: nil) }
+        for endpoint in endpoints.values {
+            for cluster in endpoint.clusters {
+                for (id, attribute) in cluster.attributes where attribute.isPersistent {
+                    if case .stored(let value) = attribute.source {
+                        setValue(value, at: AttributePath(endpoint: endpoint.id, cluster: cluster.id, attribute: id))
+                    }
+                }
+            }
+        }
+        await layer.closeSessions { _ in true }
+        try await save()
+    }
+
+    // MARK: Attributes
+
+    /// The value of an attribute, or `nil` when the endpoint does not have it.
+    public func value<Value>(of attribute: Attribute<Value>, endpoint: EndpointID) -> Value? {
+        values[AttributePath(attribute, endpoint: endpoint)].flatMap { try? Value(tlv: $0) }
+    }
+
+    /// Changes an attribute, and tells the subscribers. Throws when the endpoint does not have it.
+    public func set<Value>(_ attribute: Attribute<Value>, to value: Value, endpoint: EndpointID) async throws {
+        let path = AttributePath(attribute, endpoint: endpoint)
+        guard values[path] != nil else { throw InteractionStatus.unsupportedAttribute }
+        setValue(value.tlv, at: path)
+        if server(at: path)?.isPersistent == true { try await save() }
+    }
+
+    /// The values of an attribute: the present one, then each new one, whether a client or the app changes it.
+    ///
+    /// The stream ends when the device stops, and at once when the endpoint does not have the attribute.
+    public func values<Value>(of attribute: Attribute<Value>, endpoint: EndpointID) -> AsyncStream<Value> {
+        let path = AttributePath(attribute, endpoint: endpoint)
+        let (raw, continuation) = AsyncStream.makeStream(of: TLVValue.self)
+        if let value = values[path] {
+            let id = nextObserver
+            nextObserver += 1
+            observers[id] = (path, continuation)
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeObserver(id) }
+            }
+            continuation.yield(value)
+        } else {
+            continuation.finish()
+        }
+        let (typed, output) = AsyncStream.makeStream(of: Value.self)
+        let forwarding = Task {
+            for await value in raw {
+                if let value = try? Value(tlv: value) { output.yield(value) }
+            }
+            output.finish()
+        }
+        output.onTermination = { _ in forwarding.cancel() }
+        return typed
+    }
+
+    private func removeObserver(_ id: Int) { observers[id] = nil }
+
+    func toggle(_ attribute: Attribute<Bool>, endpoint: EndpointID) async throws {
+        try await set(attribute, to: !(value(of: attribute, endpoint: endpoint) ?? false), endpoint: endpoint)
+    }
+
+    /// Counts Identify's time down to zero.
+    func identify(for seconds: UInt16, endpoint: EndpointID) async throws {
+        identifying.removeValue(forKey: endpoint)?.cancel()
+        try await set(Identify.identifyTime, to: seconds, endpoint: endpoint)
+        guard seconds > 0 else { return }
+        identifying[endpoint] = Task { [weak self] in
+            for left in (0..<seconds).reversed() {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                try? await self?.set(Identify.identifyTime, to: left, endpoint: endpoint)
+            }
+        }
+    }
+
+    func setValue(_ value: TLVValue, at path: AttributePath) {
+        guard values[path] != value else { return }
+        values[path] = value
+        for observer in observers.values where observer.path == path { observer.continuation.yield(value) }
+        markChanged(path)
+    }
+
+    /// Records that the attribute at a complete path has another value.
+    func markChanged(_ path: AttributePath) {
+        versions[AttributePath(endpoint: path.endpoint, cluster: path.cluster), default: 0] &+= 1
+        for (id, subscription) in subscriptions where subscription.request.paths.contains(where: { $0.covers(path) }) {
+            subscriptions[id]?.changed.insert(path)
+            scheduleReport(id)
+        }
+    }
+
+    func cluster(_ id: ClusterID, on endpoint: EndpointID) -> ClusterServer? {
+        endpoints[endpoint]?.clusters.first { $0.id == id }
+    }
+
+    func server(at path: AttributePath) -> ClusterServer.AttributeServer? {
+        guard let endpoint = path.endpoint, let cluster = path.cluster, let attribute = path.attribute else {
+            return nil
+        }
+        return self.cluster(cluster, on: endpoint)?.attributes[attribute]
+    }
+
+    // MARK: Advertising
+
+    func openWindow(
+        verifier: PasscodeVerifier, discriminator: UInt16, opener: (FabricIndex, VendorID)?, for duration: Duration?
+    ) {
+        window?.timer?.cancel()
+        let duration = duration ?? configuration.commissioningTimeout
+        let timer = Task { [weak self] in
+            do { try await Task.sleep(for: duration) } catch { return }
+            await self?.closeWindow()
+        }
+        window = CommissioningWindow(
+            verifier: verifier, discriminator: discriminator, opener: opener, timer: timer)
+        markWindowChanged()
+    }
+
+    func closeWindow() async {
+        guard let window else { return }
+        window.timer?.cancel()
+        self.window = nil
+        markWindowChanged()
+        try? await advertise()
+    }
+
+    private func markWindowChanged() {
+        for attribute in [0, 1, 2] as [AttributeID] {
+            markChanged(AttributePath(endpoint: 0, cluster: 0x003c, attribute: attribute))
+        }
+    }
+
+    func advertise() async throws {
+        guard isStarted else { return }
+        var advertisements = fabrics.map {
+            MatterAdvertisement.operational(compressedFabricID: $0.compressedID, nodeID: $0.nodeID)
+        }
+        if let window {
+            let first = endpoints.values.filter { $0.id != 0 }.min { $0.id < $1.id }
+            advertisements.append(
+                .commissionable(
+                    discriminator: window.discriminator, vendorID: configuration.vendorID,
+                    productID: configuration.productID, deviceType: first?.deviceTypes.first?.id,
+                    name: configuration.productName, isEnhanced: window.opener != nil))
+        }
+        try await discovery.advertise(advertisements, port: port)
+    }
+
+    // MARK: Storage
+
+    /// Saves the state, after any save under way. Nothing is saved while a fail-safe could still undo it.
+    func save() async throws {
+        guard failSafe == nil else { return }
+        let settings = values.filter { server(at: $0.key)?.isPersistent == true }
+        let bytes = TLVValue.fields([
+            0: .uint(1), 1: .array(fabrics.map(\.tlv)),
+            2: .array(settings.map { .fields([0: $0.key.tlv(), 1: $0.value]) }),
+            3: .array(
+                groupKeySets.flatMap { fabric, sets in sets.values.map { .fields([0: fabric.tlv, 1: $0]) } }),
+            4: rebootCount.tlv,
+        ]).encoded()
+        let previous = saving
+        let storage = storage
+        let task = Task {
+            _ = await previous?.result
+            try await storage.save(bytes)
+        }
+        saving = task
+        try await task.value
+    }
+
+    private func restore(_ bytes: [UInt8]) throws {
+        do {
+            let tlv = try TLVValue(decoding: bytes)
+            guard try tlv.field(0).unsigned(UInt8.self) == 1 else { throw MatterError.invalidState }
+            fabrics = try tlv.field(1).elements().map { try Fabric(tlv: $0) }
+            for setting in try tlv.field(2).elements() {
+                let path = try AttributePath(tlv: setting.field(0))
+                // An attribute that an update removed is dropped.
+                if server(at: path)?.isPersistent == true { values[path] = try setting.field(1) }
+            }
+            for item in try tlv.field(3).elements() {
+                let set = try item.field(1)
+                groupKeySets[try FabricIndex(tlv: item.field(0)), default: [:]][try set.field(0).unsigned()] = set
+            }
+            rebootCount = try tlv.field(4).unsigned()
+        } catch {
+            throw MatterError.invalidState
+        }
+    }
+}
+
+extension AttributePath {
+    /// Whether a path that may have wildcards includes a complete one.
+    func covers(_ path: AttributePath) -> Bool {
+        (endpoint == nil || endpoint == path.endpoint) && (cluster == nil || cluster == path.cluster)
+            && (attribute == nil || attribute == path.attribute)
+    }
+}

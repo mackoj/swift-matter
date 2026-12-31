@@ -1,0 +1,297 @@
+/// What a client may do, each level including the ones below (section 9.10.5.2).
+public enum AccessPrivilege: UInt8, Hashable, Sendable, Comparable {
+    case view = 1
+    case proxyView = 2
+    case operate = 3
+    case manage = 4
+    case administer = 5
+
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+}
+
+/// Who sent a command, and the means to act on the device.
+public struct CommandContext: Sendable {
+    /// The device that received the command.
+    public let device: MatterDevice
+    public let endpoint: EndpointID
+    /// The fabric the command came from, or `nil` during commissioning.
+    public let fabric: FabricIndex?
+    let session: SessionKey
+
+    /// The value of an attribute of the same endpoint, or `nil` when the endpoint does not have it.
+    public func value<Value>(of attribute: Attribute<Value>) async -> Value? {
+        await device.value(of: attribute, endpoint: endpoint)
+    }
+
+    /// Changes an attribute of the same endpoint, and tells the subscribers.
+    public func set<Value>(_ attribute: Attribute<Value>, to value: Value) async throws {
+        try await device.set(attribute, to: value, endpoint: endpoint)
+    }
+}
+
+/// A cluster of a device's endpoint: its attributes and what its commands do.
+public struct ClusterServer: Sendable {
+    struct AttributeServer: Sendable {
+        enum Source: Sendable {
+            case stored(TLVValue)
+            /// Computed from the device's state.
+            case computed(@Sendable (isolated MatterDevice, FabricIndex?) -> TLVValue)
+        }
+
+        var source: Source
+        var readPrivilege = AccessPrivilege.view
+        var writePrivilege: AccessPrivilege?
+        /// The value survives a restart.
+        var isPersistent = false
+        /// Set for a list whose items belong to fabrics: the fields other fabrics must not see.
+        var sensitiveFields: Set<UInt8>?
+        var validate: @Sendable (TLVValue) throws -> Void = { _ in }
+    }
+
+    struct CommandServer: Sendable {
+        var responseID: CommandID?
+        var privilege: AccessPrivilege
+        var isTimed = false
+        var perform: @Sendable (TLVValue, CommandContext) async throws -> TLVValue?
+    }
+
+    public let id: ClusterID
+    public let revision: UInt16
+    /// The cluster's feature map.
+    public let features: UInt32
+    var attributes: [AttributeID: AttributeServer] = [:]
+    var commands: [CommandID: CommandServer] = [:]
+
+    public init(id: ClusterID, revision: UInt16, features: UInt32 = 0) {
+        self.id = id
+        self.revision = revision
+        self.features = features
+    }
+
+    /// Adds an attribute.
+    ///
+    /// - Parameters:
+    ///   - value: its value until ``MatterDevice/set(_:to:endpoint:)`` or a client changes it.
+    ///   - write: the privilege a client needs to write it, or `nil` when none can.
+    ///   - isPersistent: whether the value survives a restart, in the device's storage.
+    ///   - accepts: whether a client may write this value.
+    public mutating func add<Value>(
+        _ attribute: Attribute<Value>, _ value: Value, read: AccessPrivilege = .view, write: AccessPrivilege? = nil,
+        isPersistent: Bool = false, accepts: @escaping @Sendable (Value) -> Bool = { _ in true }
+    ) {
+        precondition(attribute.cluster == id, "an attribute of another cluster")
+        attributes[attribute.id] = AttributeServer(
+            source: .stored(value.tlv), readPrivilege: read, writePrivilege: write, isPersistent: isPersistent,
+            validate: { value in
+                guard accepts(try Value(tlv: value)) else { throw InteractionStatus.constraintError }
+            })
+    }
+
+    /// Adds a command.
+    ///
+    /// `perform` may throw an ``InteractionStatus``, which the client receives.
+    public mutating func on<Command: ClusterCommand>(
+        _ command: Command.Type, privilege: AccessPrivilege = .operate,
+        perform: @escaping @Sendable (Command, CommandContext) async throws -> Command.Response
+    ) {
+        precondition(Command.cluster == id, "a command of another cluster")
+        commands[Command.id] = CommandServer(
+            responseID: Command.responseID, privilege: privilege, isTimed: Command.isTimed,
+            perform: { fields, context in
+                let decoded: Command
+                do { decoded = try Command(tlv: fields) } catch { throw InteractionStatus.invalidCommand }
+                let response = try await perform(decoded, context)
+                return Command.responseID == nil ? nil : response.tlv
+            })
+    }
+
+    // The system clusters are described with raw values.
+
+    mutating func add(_ id: AttributeID, _ value: TLVValue, read: AccessPrivilege = .view) {
+        attributes[id] = AttributeServer(source: .stored(value), readPrivilege: read)
+    }
+
+    mutating func add(
+        _ id: AttributeID, read: AccessPrivilege = .view, sensitive: Set<UInt8>? = nil,
+        computed: @escaping @Sendable (isolated MatterDevice, FabricIndex?) -> TLVValue
+    ) {
+        attributes[id] = AttributeServer(source: .computed(computed), readPrivilege: read, sensitiveFields: sensitive)
+    }
+
+    mutating func on(
+        _ id: CommandID, response: CommandID? = nil, privilege: AccessPrivilege = .administer, isTimed: Bool = false,
+        perform: @escaping @Sendable (TLVValue, CommandContext) async throws -> TLVValue?
+    ) {
+        commands[id] = CommandServer(responseID: response, privilege: privilege, isTimed: isTimed, perform: perform)
+    }
+
+    /// The attributes every cluster has (section 7.13).
+    static func isGlobal(_ id: AttributeID) -> Bool {
+        [.generatedCommandList, .acceptedCommandList, .attributeList, .featureMap, .clusterRevision].contains(id)
+    }
+
+    var allAttributes: [AttributeID] {
+        attributes.keys.sorted() + [
+            .generatedCommandList, .acceptedCommandList, .attributeList, .featureMap, .clusterRevision,
+        ]
+    }
+
+    func globalValue(_ id: AttributeID) -> TLVValue {
+        switch id {
+        case .generatedCommandList: Array(Set(commands.values.compactMap(\.responseID))).sorted().tlv
+        case .acceptedCommandList: commands.keys.sorted().tlv
+        case .attributeList: allAttributes.tlv
+        case .featureMap: features.tlv
+        default: revision.tlv
+        }
+    }
+}
+
+/// One function of a device: a light, a sensor…
+public struct DeviceEndpoint: Sendable {
+    /// From 1. Endpoint 0 is the device itself, and the library provides it.
+    public let id: EndpointID
+    public let deviceTypes: [Descriptor.DeviceType]
+    /// Its clusters. The library adds Descriptor.
+    public var clusters: [ClusterServer]
+
+    public init(id: EndpointID, deviceTypes: [Descriptor.DeviceType], clusters: [ClusterServer]) {
+        self.id = id
+        self.deviceTypes = deviceTypes
+        self.clusters = clusters
+    }
+}
+
+// MARK: Ready-made endpoints
+
+extension DeviceEndpoint {
+    /// A light that turns on and off, and is as it was after a restart.
+    public static func onOffLight(id: EndpointID, isOn: Bool = false) -> DeviceEndpoint {
+        DeviceEndpoint(
+            id: id, deviceTypes: [.init(id: 0x0100, revision: 3)], clusters: [.identify(type: 2), .onOff(isOn: isOn)])
+    }
+
+    /// A light with a brightness.
+    public static func dimmableLight(id: EndpointID, isOn: Bool = false, level: UInt8 = 254) -> DeviceEndpoint {
+        DeviceEndpoint(
+            id: id, deviceTypes: [.init(id: 0x0101, revision: 3)],
+            clusters: [.identify(type: 2), .onOff(isOn: isOn), .levelControl(level: level)])
+    }
+
+    /// A socket that turns on and off.
+    public static func plug(id: EndpointID, isOn: Bool = false) -> DeviceEndpoint {
+        DeviceEndpoint(
+            id: id, deviceTypes: [.init(id: 0x010a, revision: 3)], clusters: [.identify(type: 2), .onOff(isOn: isOn)])
+    }
+
+    /// - Parameter value: hundredths of a degree Celsius, or `nil` while unknown.
+    public static func temperatureSensor(id: EndpointID, value: Int16? = nil) -> DeviceEndpoint {
+        var cluster = ClusterServer(id: TemperatureMeasurement.id, revision: 4)
+        cluster.add(TemperatureMeasurement.measuredValue, value)
+        cluster.add(TemperatureMeasurement.minMeasuredValue, nil)
+        cluster.add(TemperatureMeasurement.maxMeasuredValue, nil)
+        return DeviceEndpoint(
+            id: id, deviceTypes: [.init(id: 0x0302, revision: 2)], clusters: [.identify(type: 0), cluster])
+    }
+
+    /// - Parameter value: hundredths of a percent, or `nil` while unknown.
+    public static func humiditySensor(id: EndpointID, value: UInt16? = nil) -> DeviceEndpoint {
+        var cluster = ClusterServer(id: HumidityMeasurement.id, revision: 3)
+        cluster.add(HumidityMeasurement.measuredValue, value)
+        cluster.add(HumidityMeasurement.minMeasuredValue, nil)
+        cluster.add(HumidityMeasurement.maxMeasuredValue, nil)
+        return DeviceEndpoint(
+            id: id, deviceTypes: [.init(id: 0x0307, revision: 2)], clusters: [.identify(type: 0), cluster])
+    }
+
+    /// A door or window sensor.
+    public static func contactSensor(id: EndpointID, isClosed: Bool) -> DeviceEndpoint {
+        var cluster = ClusterServer(id: BooleanState.id, revision: 1)
+        cluster.add(BooleanState.stateValue, isClosed)
+        return DeviceEndpoint(
+            id: id, deviceTypes: [.init(id: 0x0015, revision: 2)], clusters: [.identify(type: 0), cluster])
+    }
+
+    /// A passive infrared presence sensor.
+    public static func occupancySensor(id: EndpointID, isOccupied: Bool = false) -> DeviceEndpoint {
+        var cluster = ClusterServer(id: OccupancySensing.id, revision: 5, features: 0x02)
+        cluster.add(OccupancySensing.occupancy, isOccupied ? 1 : 0)
+        cluster.add(OccupancySensing.occupancySensorType, 0)
+        cluster.add(OccupancySensing.occupancySensorTypeBitmap, 1)
+        return DeviceEndpoint(
+            id: id, deviceTypes: [.init(id: 0x0107, revision: 4)], clusters: [.identify(type: 0), cluster])
+    }
+}
+
+extension ClusterServer {
+    public static func onOff(isOn: Bool) -> ClusterServer {
+        var cluster = ClusterServer(id: OnOff.id, revision: 6)
+        cluster.add(OnOff.onOff, isOn, isPersistent: true)
+        cluster.on(OnOff.Off.self) { _, context in
+            try await context.set(OnOff.onOff, to: false)
+            return NoFields()
+        }
+        cluster.on(OnOff.On.self) { _, context in
+            try await context.set(OnOff.onOff, to: true)
+            return NoFields()
+        }
+        cluster.on(OnOff.Toggle.self) { _, context in
+            try await context.device.toggle(OnOff.onOff, endpoint: context.endpoint)
+            return NoFields()
+        }
+        return cluster
+    }
+
+    /// - Parameter type: how the device shows itself: 0 for not at all, 2 for a visible indicator.
+    public static func identify(type: UInt8) -> ClusterServer {
+        var cluster = ClusterServer(id: Identify.id, revision: 5)
+        cluster.add(Identify.identifyTime, 0, write: .operate)
+        cluster.add(Identify.identifyType, type)
+        cluster.on(Identify.Identify.self, privilege: .manage) { command, context in
+            try await context.device.identify(for: command.time, endpoint: context.endpoint)
+            return NoFields()
+        }
+        return cluster
+    }
+
+    /// Changes happen at once: transition times are accepted and ignored.
+    public static func levelControl(level: UInt8) -> ClusterServer {
+        var cluster = ClusterServer(id: LevelControl.id, revision: 6, features: 0x01)
+        cluster.add(LevelControl.currentLevel, level, isPersistent: true)
+        cluster.add(LevelControl.minLevel, 1)
+        cluster.add(LevelControl.maxLevel, 254)
+        cluster.add(LevelControl.options, 0, write: .operate, accepts: { $0 < 4 })
+        cluster.add(LevelControl.onLevel, nil, write: .operate, accepts: { $0.map { (1...254).contains($0) } ?? true })
+
+        /// `target` computes the new level from the command's fields and the current level.
+        func movement(_ id: CommandID, _ target: @escaping @Sendable (TLVValue, Int) throws -> Int) {
+            for changesOnOff in [false, true] {
+                // Each command has a twin, four numbers further, that also turns the light on or off.
+                cluster.on(CommandID(rawValue: id.rawValue + (changesOnOff ? 4 : 0)), privilege: .operate) {
+                    fields, context in
+                    let current = await context.value(of: LevelControl.currentLevel) ?? nil
+                    let options = await context.value(of: LevelControl.options) ?? 0
+                    let isOn = await context.value(of: OnOff.onOff) ?? true
+                    let level = min(max(try target(fields, Int(current ?? 1)), 1), 254)
+                    guard isOn || changesOnOff || options & 1 != 0 else { return nil }
+                    try await context.set(LevelControl.currentLevel, to: UInt8(level))
+                    if changesOnOff { try await context.set(OnOff.onOff, to: level > 1) }
+                    return nil
+                }
+            }
+        }
+        @Sendable func isUp(_ fields: TLVValue) throws -> Bool { try fields.field(0).unsigned(UInt8.self) == 0 }
+        movement(0x00) { fields, _ in
+            let level = try fields.field(0).unsigned(UInt8.self)
+            guard level <= 254 else { throw InteractionStatus.constraintError }
+            return Int(level)
+        }
+        movement(0x01) { fields, _ in try isUp(fields) ? 254 : 1 }
+        movement(0x02) { fields, current in
+            let size = Int(try fields.field(1).unsigned(UInt8.self))
+            return try isUp(fields) ? current + size : current - size
+        }
+        for stop in [0x03, 0x07] as [CommandID] { cluster.on(stop, privilege: .operate) { _, _ in nil } }
+        return cluster
+    }
+}

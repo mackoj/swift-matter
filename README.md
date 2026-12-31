@@ -1,0 +1,150 @@
+# swift-matter
+
+[Matter](https://csa-iot.org/all-solutions/matter/), the smart-home protocol, in Swift, for both ends of the
+conversation:
+
+- **a controller**: find Matter devices, add them to your own fabric, read them, command them and follow their changes;
+- **a device**: make a program or an object that Matter controllers can use.
+
+Pure Swift on [swift-crypto](https://github.com/apple/swift-crypto) and
+[SwiftNIO](https://github.com/apple/swift-nio), without Foundation, for Linux as well as Apple platforms. It does not
+wrap the C++ SDK, but it is tested against it, in both directions: see [Tests](#tests).
+
+> [!WARNING]
+> Version 0: the API can change, no independent party has reviewed its security, and it is not certified. A product sold
+> as Matter must be certified by the Connectivity Standards Alliance.
+
+## Control a device
+
+```swift
+import Matter
+import MatterNIO
+
+// Who you are. Create it once, and keep `authority.encoded()` somewhere safe such as the Keychain.
+let authority = try FabricAuthority(vendorID: .test)
+
+let controller = MatterController(
+    authority: authority, transport: try await UDPTransport(), discovery: try await MulticastDiscovery())
+await controller.start()
+
+// The QR code or the digits printed on the device. Keep `light.id` to find it again with `controller.node(_:)`.
+let light = try await controller.commission(code: "34970112332", attestation: policy)
+
+try await light.invoke(OnOff.Toggle(), endpoint: 1)
+let isOn = try await light.read(OnOff.onOff, endpoint: 1)
+
+for try await isOn in light.values(of: OnOff.onOff, endpoint: 1) {
+    print("the light is", isOn ? "on" : "off")
+}
+```
+
+The `attestation` policy says how a device must prove that it is genuine. `AttestationPolicy(trustedAuthorities:declarationSigners:)`
+takes the certificates the CSA publishes in its [ledger](https://webui.dcl.csa-iot.org); the library ships none.
+`.acceptAnyDevice` skips the proof.
+
+A device already used by another controller, such as Apple Home, joins yours too: turn on pairing mode there and use the
+code it shows. `light.openCommissioningWindow()` does the same from here.
+
+## Be a device
+
+```swift
+import Matter
+import MatterNIO
+import MatterTestCredentials
+
+let configuration = DeviceConfiguration(
+    vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "0001",
+    uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+
+let device = try await MatterDevice(
+    configuration: configuration, endpoints: [.onOffLight(id: 1), .temperatureSensor(id: 2)],
+    attestation: MatterTestCredentials.deviceAttestation(),
+    transport: UDPTransport(port: UDPTransport.matterPort), discovery: MulticastDiscovery(), storage: storage)
+try await device.start()
+print("Scan or type:", try configuration.setupPayload().qrCode ?? "", try configuration.setupPayload().manualCode)
+
+// From the world to Matter.
+try await device.set(TemperatureMeasurement.measuredValue, to: 2150, endpoint: 2)
+
+// From Matter to the world.
+for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) {
+    lamp.isOn = isOn
+}
+```
+
+`storage` is yours: two functions, `load` and `save`, that keep some bytes across restarts. They hold private keys.
+
+`MatterTestCredentials` identifies the device as a development one: controllers warn about it or refuse it. A product
+needs its own certificates.
+
+### Your own clusters
+
+There are endpoints ready for lights, plugs, and temperature, humidity, contact and occupancy sensors. Anything else is
+described the same way, whether the cluster is in the specification or yours:
+
+```swift
+enum Fan {
+    static let id: ClusterID = 0xfff1_fc00
+    static let speed = Attribute<UInt8>(id, 0x0000)
+
+    struct Boost: FieldlessCommand {
+        static let cluster = Fan.id
+        static let id: CommandID = 0x00
+    }
+}
+
+var cluster = ClusterServer(id: Fan.id, revision: 1)
+cluster.add(Fan.speed, 0, write: .operate, isPersistent: true, accepts: { $0 <= 10 })
+cluster.on(Fan.Boost.self) { _, context in
+    try await context.set(Fan.speed, to: 10)
+    return NoFields()
+}
+let fan = DeviceEndpoint(
+    id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), cluster])
+```
+
+A controller uses `Fan.speed` and `Fan.Boost` like the built-in ones.
+
+## What is not there
+
+| | |
+|---|---|
+| Bringing a device onto the network | No Bluetooth, Wi-Fi or Thread setup: a device must be on the network already, or be shared by another controller. |
+| Events, group messages, TCP, over-the-air updates, bridges | No. |
+| Session resumption | No: a full handshake each time, which the specification allows. |
+| Battery devices that sleep for long (ICD) | No. |
+| Certificate dates | Not checked: the library reads no clock. |
+| Transitions of dimmable lights | Applied at once. |
+| iOS, tvOS, visionOS | `MulticastDiscovery` needs the `com.apple.developer.networking.multicast` entitlement, which Apple grants on request. |
+
+## Packages
+
+| Product | |
+|---|---|
+| `Matter` | The protocol. No I/O: it takes a `MatterTransport`, a `MatterDiscovery` and a `MatterStorage`. |
+| `MatterNIO` | UDP and mDNS, on SwiftNIO. |
+| `MatterTestCredentials` | The SDK's public test certificates, for development. |
+
+Two parts of Matter are standards of their own, in packages of their own:
+[swift-spake2plus](https://github.com/mackoj/swift-spake2plus) and [swift-mdns](https://github.com/mackoj/swift-mdns).
+
+## Installation
+
+```swift
+.package(url: "https://github.com/mackoj/swift-matter", branch: "main")
+```
+
+Swift 6.2 or later; macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, Linux.
+
+## Tests
+
+`swift test` runs both roles against each other, over a network that loses and repeats messages, and checks the
+encodings against the vectors of the specification and the SDK.
+
+`Interop/run.sh` runs them against the [SDK](https://github.com/project-chip/connectedhomeip)'s own programs, in Linux
+containers: `chip-tool` commissions and uses our device, and our controller commissions and uses `chip-lighting-app`. Apple Home,
+Google Home, Home Assistant and store-bought devices have not been tried yet.
+
+## License
+
+[MIT](LICENSE). The test certificates and vectors come from connectedhomeip, under the Apache License 2.0.
