@@ -93,7 +93,7 @@ private struct NoDiscovery: MatterDiscovery {
             discovery: NoDiscovery())
         await controller.start()
         let node = try await controller.commission(
-            configuration.setupPayload(), at: PeerAddress(host: "::1", port: socket.localPort),
+            configuration.setupPayload(), at: PeerAddress(host: "127.0.0.1", port: socket.localPort),
             attestation: MatterTestCredentials.attestationPolicy)
 
         // When

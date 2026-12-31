@@ -12,8 +12,14 @@ private actor MemoryStorage: MatterStorage {
     func save(_ bytes: [UInt8]) { self.bytes = bytes }
 }
 
+/// `::1` only where the host has IPv6, which containers often lack.
+private let loopbacks: [String] = {
+    let hasIPv6 = (try? System.enumerateDevices().contains { $0.address?.ipAddress == "::1" }) ?? false
+    return ["127.0.0.1"] + (hasIPv6 ? ["::1"] : [])
+}()
+
 @Suite(.timeLimit(.minutes(1))) struct NetworkTests {
-    @Test(arguments: ["::1", "127.0.0.1"]) func datagramsGoBothWays(host: String) async throws {
+    @Test(arguments: loopbacks) func datagramsGoBothWays(host: String) async throws {
         // Given
         let server = try await UDPTransport()
         let client = try await UDPTransport()
@@ -84,7 +90,7 @@ private actor MemoryStorage: MatterStorage {
 
         // When
         let light = try await controller.commission(
-            configuration.setupPayload(), at: PeerAddress(host: "::1", port: socket.localPort),
+            configuration.setupPayload(), at: PeerAddress(host: "127.0.0.1", port: socket.localPort),
             attestation: MatterTestCredentials.attestationPolicy)
         try await light.invoke(OnOff.On(), endpoint: 1)
 

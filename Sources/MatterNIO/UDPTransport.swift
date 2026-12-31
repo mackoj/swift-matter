@@ -38,10 +38,10 @@ public struct UDPTransport: MatterTransport {
             channel =
                 try await bootstrap
                 .channelOption(ChannelOptions.Types.SocketOption(level: .ipv6, name: .ipv6_v6only), value: 0)
-                .bind(host: "::", port: Int(port)).get()
+                .bind(to: try SocketAddress(ipAddress: "::", port: Int(port))).get()
         } catch let error as IOError where error.errnoCode == EAFNOSUPPORT || error.errnoCode == EADDRNOTAVAIL {
             // The host has no IPv6.
-            channel = try await bootstrap.bind(host: "0.0.0.0", port: Int(port)).get()
+            channel = try await bootstrap.bind(to: try SocketAddress(ipAddress: "0.0.0.0", port: Int(port))).get()
             isIPv6 = false
         }
         self.channel = channel
