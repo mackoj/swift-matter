@@ -73,7 +73,9 @@ public struct ClusterServer: Sendable {
     /// Adds an attribute.
     ///
     /// - Parameters:
+    ///   - attribute: one of this cluster's.
     ///   - value: its value until ``MatterDevice/set(_:to:endpoint:)`` or a client changes it.
+    ///   - read: the privilege a client needs to read it.
     ///   - write: the privilege a client needs to write it, or `nil` when none can.
     ///   - isPersistent: whether the value survives a restart, in the device's storage.
     ///   - accepts: whether a client may write this value.
@@ -189,7 +191,9 @@ extension DeviceEndpoint {
             id: id, deviceTypes: [.init(id: 0x010a, revision: 3)], clusters: [.identify(type: 2), .onOff(isOn: isOn)])
     }
 
-    /// - Parameter value: hundredths of a degree Celsius, or `nil` while unknown.
+    /// - Parameters:
+    ///   - id: the endpoint's number.
+    ///   - value: hundredths of a degree Celsius, or `nil` while unknown.
     public static func temperatureSensor(id: EndpointID, value: Int16? = nil) -> DeviceEndpoint {
         var cluster = ClusterServer(id: TemperatureMeasurement.id, revision: 4)
         cluster.add(TemperatureMeasurement.measuredValue, value)
@@ -199,7 +203,9 @@ extension DeviceEndpoint {
             id: id, deviceTypes: [.init(id: 0x0302, revision: 2)], clusters: [.identify(type: 0), cluster])
     }
 
-    /// - Parameter value: hundredths of a percent, or `nil` while unknown.
+    /// - Parameters:
+    ///   - id: the endpoint's number.
+    ///   - value: hundredths of a percent, or `nil` while unknown.
     public static func humiditySensor(id: EndpointID, value: UInt16? = nil) -> DeviceEndpoint {
         var cluster = ClusterServer(id: HumidityMeasurement.id, revision: 3)
         cluster.add(HumidityMeasurement.measuredValue, value)

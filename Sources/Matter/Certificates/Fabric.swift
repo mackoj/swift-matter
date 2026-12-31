@@ -1,6 +1,6 @@
 /// A node's membership of a fabric: who it is there, how it proves it, and whom it trusts.
 ///
-/// It holds private keys. ``encoded()`` is for storage that is itself protected.
+/// It holds private keys. `encoded()` is for storage that is itself protected.
 public struct Fabric: Hashable, Sendable {
     /// The number this node gives the fabric. A controller uses 1.
     public internal(set) var index: FabricIndex
