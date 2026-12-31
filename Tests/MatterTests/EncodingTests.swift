@@ -85,6 +85,65 @@ import Testing
         #expect(throws: MatterError.invalidSetupCode) { try SetupPayload(code: code) }
     }
 
+    // From the SDK's `src/setup_payload/tests`: `TestManualCode.cpp`, which computes the check digits, `TestQRCode.cpp`
+    // and `TestHelpers.h`.
+
+    /// What the ten codes that start with `digits` say. One check digit is right.
+    private func payloads(_ digits: String) -> [SetupPayload] {
+        "0123456789".compactMap { try? SetupPayload(code: digits + String($0)) }
+    }
+
+    @Test(
+        arguments: [
+            ("52927623630456200032", 38_728_284, 0x5, 4562, 32), ("40000100000000100001", 1, 0, 1, 1),
+            ("0000010000", 1, 0, 0, 0),
+        ] as [(String, UInt32, UInt8, UInt16, UInt16)])
+    func readsTheSDKsManualCodes(_ digits: String, passcode: UInt32, short: UInt8, vendor: UInt16, product: UInt16) {
+        let payloads = payloads(digits)
+        #expect(payloads.count == 1)
+        #expect(payloads.first?.passcode == passcode)
+        #expect(payloads.first?.discriminator == .short(short))
+        #expect(payloads.first?.vendorID.rawValue == vendor)
+        #expect(payloads.first?.productID.rawValue == product)
+    }
+
+    /// The SDK reads these, whose passcode is 123456780. Section 5.1.7.1 ends at 99999998.
+    @Test(arguments: [
+        "63610875354536714526", "2361087535", "63610875350000000000", "0033407535", "63610875350000014526",
+        "63610875354536700000",
+    ]) func refusesAPasscodeOutOfRange(_ digits: String) {
+        #expect(payloads(digits).isEmpty)
+    }
+
+    @Test(arguments: [
+        "", "24184.2196", "2456", "123456789123456785671", "12749875380", "23456789123456785610", "2327680000",
+    ]) func refusesTheSDKsBadManualCodes(_ digits: String) {
+        #expect(payloads(digits).isEmpty)
+    }
+
+    @Test(
+        arguments: [
+            (0, 0, 0, "2412950753"), (2, 0, 0, "64129507530000000000"), (2, 1, 1, "64129507530000100001"),
+            (2, 45367, 14526, "64129507534536714526"),
+        ] as [(UInt8, UInt16, UInt16, String)])
+    func writesTheSDKsManualCodes(flow: UInt8, vendor: UInt16, product: UInt16, digits: String) throws {
+        let payload = try SetupPayload(
+            passcode: 12_345_679, discriminator: .long(2560), vendorID: VendorID(rawValue: vendor),
+            productID: ProductID(rawValue: product), flow: flow)
+        #expect(payload.manualCode.dropLast() == digits)
+    }
+
+    @Test func readsAndWritesTheSDKsQRCode() throws {
+        let payload = try SetupPayload(
+            passcode: 2048, discriminator: .long(128), vendorID: 12, productID: 1, rendezvous: .softAccessPoint)
+        #expect(payload.qrCode == "MT:M5L90MP500K64J00000")
+        #expect(try SetupPayload(code: "MT:M5L90MP500K64J00000") == payload)
+        // Another alphabet, another length, and several payloads in one code.
+        for code in ["MT:M5L90MP500K64J0000 ", "MT:M5L90MP500K64J0000", "MT:M5L90MP500K64J00000*M5L90U.D010K4J00000"] {
+            #expect(throws: MatterError.invalidSetupCode) { try SetupPayload(code: code) }
+        }
+    }
+
     @Test func everySingleDigitErrorIsCaught() {
         let digits = Array("34970112332")
         for index in digits.indices {

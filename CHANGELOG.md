@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.1 (2027-01-01)
+
+The SDK's certification scripts now run against the device (`Interop/run.sh certification`), and its vectors for
+certificates, attestation and setup codes are part of `swift test`. They found what follows.
+
+Security:
+
+- A controller refuses malformed attestation certificates and certification declarations: wrong versions, extensions or
+  algorithms, missing fields, ambiguous product names, an issuer that was not valid at the time, and official
+  declarations signed with the SDK's public test key.
+- Operational certificates with invalid, repeated or missing identifiers, or that end before they begin, are refused.
+- A fabric removed while a fail-safe is armed no longer comes back when it expires.
+- The fail-safe can't be extended beyond 15 minutes in all.
+
+Fixed, in a controller:
+
+- Products sold under another brand than their certificates' are accepted, when their declaration says so.
+- Vendor and product numbers in a certificate's own attributes prevail over those in its common name.
+
+Fixed, in a device:
+
+- A passcode session arms the fail-safe for a minute.
+- Commands that act on a fabric are refused with `UNSUPPORTED_ACCESS` before there is one.
+- Disarming the fail-safe, or closing the window, over a passcode session is answered before the session ends. Leaving a
+  fabric ends its session at once.
+- A signing request made to add a fabric can't be used to update one, nor the reverse.
+- A late timed request is answered with `TIMEOUT`, and an unknown regulatory location with `ValueOutsideRange`.
+- Requests for a cluster's own attribute in every cluster, and subscriptions that lead nowhere, are refused with
+  `INVALID_ACTION`.
+- The access control list takes entries for groups, which give nothing yet, and refuses targets that can't exist.
+- Writing `IdentifyTime` starts the countdown. Subscribers hear of its start and end, not of each second.
+- `InterfaceEnabled` can be written, but not to `false`.
+- `AdminFabricIndex` is null once the fabric that opened the window has left.
+- A new fabric gets a new index, rather than that of the last one to leave.
+- A session resumption request with one of its two fields is refused.
+
 ## 0.1.0 (2026-12-31)
 
 The first version: a controller and a device, over UDP, with mDNS. Checked in both directions against connectedhomeip at

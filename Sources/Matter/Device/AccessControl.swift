@@ -6,14 +6,14 @@ struct AccessControlEntry: Hashable, Sendable {
         var deviceType: DeviceTypeID?
     }
 
-    /// Certificates, the only way to authenticate that an entry of this library's devices can name: a passcode gives
-    /// access during commissioning alone, and groups are not supported.
     static let certificateMode: UInt8 = 2
+    /// Entries for groups are kept, but give nothing: the library does not take part in group messaging.
+    static let groupMode: UInt8 = 3
 
     var fabric: FabricIndex
     var privilege: AccessPrivilege
     var mode: UInt8
-    /// Nodes or authenticated tags. Empty for every node of the fabric.
+    /// Nodes or authenticated tags, or groups in the group mode. Empty for every node of the fabric.
     var subjects: [NodeID]
     /// Empty for the whole device.
     var targets: [Target]
@@ -64,11 +64,18 @@ struct AccessControlEntry: Hashable, Sendable {
 
     /// Checks an entry a client writes.
     func validate() throws(InteractionStatus) {
-        guard mode == Self.certificateMode,
-            subjects.allSatisfy({ $0.isOperational || ($0.authenticatedTag.map { $0 & 0xffff != 0 } ?? false) }),
+        let isSubjectValid: (NodeID) -> Bool
+        switch mode {
+        case Self.certificateMode:
+            isSubjectValid = { $0.isOperational || ($0.authenticatedTag.map { $0 & 0xffff != 0 } ?? false) }
+        case Self.groupMode where privilege != .administer: isSubjectValid = { (1...0xffff).contains($0.rawValue) }
+        default: throw .constraintError
+        }
+        guard subjects.allSatisfy(isSubjectValid),
             targets.allSatisfy({
                 ($0.cluster != nil || $0.endpoint != nil || $0.deviceType != nil)
-                    && ($0.endpoint == nil || $0.deviceType == nil)
+                    && ($0.endpoint == nil || $0.deviceType == nil) && $0.cluster?.isValid ?? true
+                    && $0.endpoint != 0xffff && $0.deviceType?.isValid ?? true
             })
         else { throw .constraintError }
         guard subjects.count <= Self.maximumSubjects, targets.count <= Self.maximumTargets else {

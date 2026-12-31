@@ -28,12 +28,19 @@ extension MatterDevice {
         isPairing = true
         defer { isPairing = false }
         do {
-            _ = try await PASE.respond(to: request, exchange: exchange, verifier: window.verifier, on: layer)
+            _ = try await PASE.respond(to: request, exchange: exchange, verifier: window.verifier, on: layer) {
+                await self.giveNewcomerTime()
+            }
         } catch {
             self.window?.failures += 1
             // Twenty guesses close the window (section 5.5).
             if let failures = self.window?.failures, failures >= 20 { await closeWindow() }
         }
+    }
+
+    /// A newcomer has a minute to say how long it needs (section 5.5), unless a commissioning is under way.
+    private func giveNewcomerTime() {
+        if failSafe == nil { startFailSafe(seconds: 60, fabric: nil) }
     }
 
     private func interact(
@@ -42,6 +49,7 @@ extension MatterDevice {
         switch InteractionOpcode(rawValue: message.opcode) {
         case .readRequest:
             let request = try ReadRequest(message.payload)
+            guard request.isValid else { throw InteractionStatus.invalidAction }
             let items = reportItems(for: request, peer: session.peer)
             try await report(ReportData.chunks(of: items, subscription: nil), on: exchange, isRead: true)
         case .subscribeRequest:
@@ -56,13 +64,17 @@ extension MatterDevice {
                 throw InteractionStatus.invalidAction
             }
             let result = await invoke(item, session: session, key: exchange.session, isTimed: isTimed)
+            if endingSessions.remove(exchange.session) != nil { await layer.endSession(after: exchange) }
             if !request.suppressesResponse {
                 try await layer.send(exchange, .invokeResponse, InvokeResponse(items: [result]).encoded)
             }
         case .timedRequest where !isTimed:
             let milliseconds = try TLVValue(decoding: message.payload).field(0).unsigned(UInt16.self)
+            let deadline = ContinuousClock.now + .milliseconds(Int(milliseconds))
             try await layer.sendStatus(.success, on: exchange)
-            let next = try await layer.receive(exchange, timeout: .milliseconds(Int(milliseconds)))
+            // It waits past the deadline, to tell a late peer why it is refused.
+            let next = try await layer.receive(exchange, timeout: .milliseconds(Int(milliseconds)) + .seconds(30))
+            guard .now <= deadline else { throw InteractionStatus.timeout }
             guard
                 next.opcode == InteractionOpcode.writeRequest.rawValue
                     || next.opcode == InteractionOpcode.invokeRequest.rawValue
@@ -257,6 +269,11 @@ extension MatterDevice {
             try server.validate(new)
         }
         setValue(new, at: item.path)
+        if item.path.cluster == Identify.id, item.path.attribute == Identify.identifyTime.id,
+            let endpoint = item.path.endpoint
+        {
+            identify(for: try UInt16(tlv: new), endpoint: endpoint)
+        }
     }
 
     // MARK: Invoke
@@ -279,6 +296,7 @@ extension MatterDevice {
         guard isTimed || !command.isTimed else { return answer(StatusCode(.needsTimedInteraction)) }
         let context = CommandContext(
             device: self, endpoint: path.endpoint, fabric: fabric(of: session.peer), session: key)
+        guard context.fabric != nil || !command.isFabricScoped else { return answer(StatusCode(.unsupportedAccess)) }
         do {
             let fields = try await command.perform(item.fields ?? .structure([]), context)
             guard let response = command.responseID, let fields else { return answer(StatusCode(.success)) }
@@ -298,6 +316,13 @@ extension MatterDevice {
         guard request.minInterval <= request.maxInterval, request.maxInterval > 0 else {
             throw InteractionStatus.invalidAction
         }
+        // At least one path must lead to something the peer may read.
+        var everything = request.read
+        everything.knownVersions = [:]
+        guard request.read.isValid,
+            reportItems(for: everything, peer: session.peer).contains(where: { (try? $0.result.get()) != nil })
+                || request.events.contains(where: { hasCluster($0, peer: session.peer) })
+        else { throw InteractionStatus.invalidAction }
         if !request.keepsOthers {
             for (id, other) in subscriptions where other.peer == session.peer { cancelSubscription(id) }
         }
@@ -322,6 +347,19 @@ extension MatterDevice {
         subscriptions[id]?.isActive = true
         subscriptions[id]?.lastReport = .now
         scheduleReport(id)
+    }
+
+    /// Whether a cluster that the peer may see could have the events of a path. The library has none to report, so a path
+    /// that names one leads nowhere.
+    private func hasCluster(_ path: EventPath, peer: SessionPeer) -> Bool {
+        path.event == nil
+            && endpoints.values.contains { endpoint in
+                (path.endpoint ?? endpoint.id) == endpoint.id
+                    && endpoint.clusters.contains {
+                        (path.cluster ?? $0.id) == $0.id
+                            && isAllowed(.view, peer: peer, cluster: $0.id, endpoint: endpoint.id)
+                    }
+            }
     }
 
     private func cancelSubscription(_ id: UInt32) {

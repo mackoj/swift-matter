@@ -113,7 +113,7 @@ A controller uses `Fan.speed` and `Fan.Boost` like the built-in ones.
 | Events, group messages, TCP, over-the-air updates, bridges | No. |
 | Session resumption | No: a full handshake each time, which the specification allows. |
 | Battery devices that sleep for long (ICD) | No. |
-| Certificate dates | Not checked: the library reads no clock. |
+| Certificate dates | Checked against each other, not against today: the library reads no clock. |
 | Transitions of dimmable lights | Applied at once. |
 | iOS, tvOS, visionOS | `MulticastDiscovery` needs the `com.apple.developer.networking.multicast` entitlement, which Apple grants on request. |
 
@@ -131,7 +131,7 @@ Two parts of Matter are standards of their own, in packages of their own:
 ## Installation
 
 ```swift
-.package(url: "https://github.com/mackoj/swift-matter", from: "0.1.0")
+.package(url: "https://github.com/mackoj/swift-matter", from: "0.1.1")
 ```
 
 Swift 6.2 or later; macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, Linux.
@@ -144,6 +144,10 @@ encodings against the vectors of the specification and the SDK.
 `Interop/run.sh` runs them against the [SDK](https://github.com/project-chip/connectedhomeip)'s own programs, in Linux
 containers: `chip-tool` commissions and uses our device, and our controller commissions and uses `chip-lighting-app`. Apple Home,
 Google Home, Home Assistant and store-bought devices have not been tried yet.
+
+`Interop/run.sh certification` runs the SDK's certification scripts, `TC_*.py`, against our device. It takes a quarter of
+an hour; name some scripts to run only those. [`Interop/certification.sh`](Interop/certification.sh) lists them, and says
+why the others are left out: most need a feature of the table above. This is not a certification, which only the CSA gives.
 
 ## License
 

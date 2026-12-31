@@ -1,0 +1,166 @@
+#!/bin/bash
+# Runs the SDK's certification scripts, src/python_testing/TC_*.py, against interop-device. Each has a device fresh from
+# the factory. Runs in the SDK's container.
+#
+# Usage: certification.sh [<test>…]    LOGS=<directory> keeps the logs.
+set -uo pipefail
+source /interop/network.sh
+
+wanted=("$@")
+logs="${LOGS:-$(mktemp -d)}"
+commissioning=(--commissioning-method on-network --qr-code MT:Y.K90AFN00KA0648G00)
+failed=()
+count=0
+# Tells the scripts that no one is there to press a button or wait an hour, as in the SDK's own continuous integration.
+unattended=/tmp/unattended.pics
+echo "PICS_SDK_CI_ONLY=1" >$unattended
+
+# Runs a script on a device that it commissions first: run <test> [<option>…]
+run() { run_uncommissioned "$1" "${commissioning[@]}" "${@:2}"; }
+
+# Runs a script on a new device: run_uncommissioned <test> [<option>…]
+run_uncommissioned() {
+    local test="$1" log work device start result
+    [[ ${#wanted[@]} -eq 0 || " ${wanted[*]} " == *" $test "* ]] || return 0
+    count=$((count + 1))
+    log="$logs/$test.$count"
+    work="$(mktemp -d)"
+    start=$SECONDS
+    stdbuf -oL /interop/.build/linux/bin/interop-device "$work/state" >"$log.device.log" 2>&1 &
+    device=$!
+    until grep -qs ready "$log.device.log" || ! kill -0 $device 2>/dev/null; do sleep 0.1; done
+    if timeout 600 python3 "$test.py" --paa-trust-store-path /interop/certificates \
+        --storage-path "$work/controller.json" --logs-path "$work/logs" "${@:2}" >"$log.log" 2>&1; then
+        result=PASS
+    else
+        result=FAIL
+    fi
+    # The device must outlive the test, and stop cleanly.
+    kill $device 2>/dev/null
+    wait $device || result=CRASH
+    echo "$result $test ($((SECONDS - start)) s)"
+    [ $result = PASS ] && return
+    failed+=("$test")
+    sed 's/\x1b\[[0-9;]*m//g' "$log.log" | grep -A 12 'failed for the following reason' | head -n 20
+}
+
+cd /root/python_testing/scripts/sdk || exit 1
+
+# TESTS
+
+# Access control. Left out:
+#   TC_ACE_1_2, TC_ACL_2_6, TC_ACL_2_8, TC_ACL_2_9: events.
+#   TC_ACE_1_6: group messages.
+#   TC_ACL_2_11: access restrictions, an optional feature.
+run TC_AccessChecker
+run TC_ACE_1_3
+run TC_ACE_1_4 --endpoint 1 --int-arg PIXIT.ACE.APPENDPOINT:1 --int-arg PIXIT.ACE.APPDEVTYPEID:0x0101 \
+    --string-arg PIXIT.ACE.APPCLUSTER:OnOff --string-arg PIXIT.ACE.APPATTRIBUTE:OnOff
+run TC_ACE_1_5
+run TC_ACL_2_2
+run TC_ACL_2_3 --endpoint 0
+run TC_ACL_2_4
+run TC_ACL_2_5 --endpoint 0
+run TC_ACL_2_7 --endpoint 0
+run TC_ACL_2_10
+
+# Basic information. Left out:
+#   TC_BINFO_2_2: events.
+#   TC_BINFO_3_2: ConfigurationVersion, which is newer than the version of the specification the device follows.
+run TC_BINFO_2_1 --endpoint 0
+run TC_BINFO_3_1 --endpoint 0
+
+# Commissioning windows.
+run TC_CADMIN_1_3_4 --endpoint 0 --timeout 300
+run TC_CADMIN_1_5
+run TC_CADMIN_1_9
+run TC_CADMIN_1_10
+run TC_CADMIN_1_11
+run TC_CADMIN_1_15
+run TC_CADMIN_1_19
+run TC_CADMIN_1_22
+run TC_CADMIN_1_25
+
+# General commissioning. Left out:
+#   TC_CGEN_2_5, TC_CGEN_2_7, TC_CGEN_2_8, TC_CGEN_2_9, TC_CGEN_2_11: terms and conditions, an optional feature.
+run TC_CGEN_2_1
+run TC_CGEN_2_2 --PICS $unattended --int-arg PIXIT.CGEN.FailsafeExpiryLengthSeconds:1
+run TC_CGEN_2_4
+run TC_CGEN_2_6
+run TC_CGEN_2_10
+run TC_CNET_1_4
+
+# Attestation, with the SDK's test identity. Left out:
+#   TC_DA_1_1: a factory reset by hand.
+#   TC_DA_1_9: a commissioner.
+#   TC_DA_1_10 to TC_DA_1_13: post-quantum attestation, which is newer.
+#   TC_DefaultWarnings: refuses the test vendor's identity.
+run TC_DA_1_2 --PICS $unattended
+run TC_DA_1_5
+run TC_DA_1_7 --bool-arg allow_sdk_dac:true
+
+# Discovery and setup codes. Left out:
+#   TC_DD_1_5: NFC.
+#   TC_DD_1_11: a commissioner.
+#   TC_SC_4_6, TC_SC_4_7: discovery of commissioners, an optional feature.
+#   TC_SC_7_1: refuses the default discriminator.
+#   TC_SC_TC_*: Thread.
+run_uncommissioned TC_DD_1_16_17 --tests test_TC_DD_1_16 --qr-code MT:Y.K90AFN00KA0648G00
+run_uncommissioned TC_DD_1_16_17 --tests test_TC_DD_1_17 --manual-code 34970112332
+run TC_SC_4_1
+run TC_SC_4_3
+
+# The data model. Left out:
+#   TC_DeviceBasicComposition's test_TC_IDM_10_1: events.
+#   TC_DeviceConformance's test_TC_IDM_10_5: the light has no groups, and does not have every lighting feature.
+#   TC_TestAttrAvail: tests the test framework.
+run TC_DeviceBasicComposition --tests test_TC_DESC_2_1 test_TC_DESC_2_2 test_TC_DT_1_1 test_TC_IDM_11_1 \
+    test_TC_IDM_12_1 test_TC_PS_3_1 test_TC_SM_1_1 test_TC_SM_1_2
+run TC_DeviceConformance \
+    --tests test_TC_DESC_2_3 test_TC_IDM_10_2 test_TC_IDM_10_3 test_TC_IDM_10_6 test_TC_IDM_14_1
+
+# Diagnostics.
+run TC_DGGEN_2_4
+run TC_DGGEN_2_5 --endpoint 0
+run TC_DGGEN_3_2
+
+# The interaction model. Left out:
+#   TC_IDM_1_5: delayed reports, which are newer.
+#   TC_IDM_10_7: NFC.
+run TC_IDM_1_2
+run TC_IDM_1_4
+run TC_IDM_2_2
+run TC_IDM_2_3
+run TC_IDM_3_2
+run TC_IDM_4_2
+run TC_IDM_4_3
+run TC_IDM_5_2
+run TC_IDM_9_1
+
+# Operational credentials. Left out: TC_OPCREDS_3_9: post-quantum.
+run TC_OPCREDS_3_1
+run TC_OPCREDS_3_2
+run TC_OPCREDS_3_4
+run TC_OPCREDS_3_5
+run TC_OPCREDS_3_8 --endpoint 0
+
+# Sessions. Left out:
+#   TC_SC_3_2: resumption, which the device declines.
+#   TC_SC_3_5: a commissioner.
+run TC_SC_3_1
+run TC_SC_3_4
+run TC_SC_3_6
+run TC_SC_5_1
+run TC_SC_5_2
+
+# The clusters of the endpoints. Left out:
+#   TC_G_2_2, TC_S_2_3: groups and scenes.
+#   TC_LVL_9_1, TC_OO_2_7, TC_OO_2_8: the lighting features.
+run TC_GC_2_1 --endpoint 0
+run TC_I_2_4 --endpoint 1
+run TC_LVL_2_3 --endpoint 1
+run TC_TMP_2_1 --endpoint 2
+
+[ $count -gt 0 ] || { echo "no such test: ${wanted[*]}" && exit 1; }
+echo "$((count - ${#failed[@]})) of $count passed"
+[ ${#failed[@]} -eq 0 ] || { echo "failed: ${failed[*]}" && exit 1; }

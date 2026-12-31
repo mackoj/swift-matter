@@ -1,6 +1,7 @@
 // A dimmable light and a temperature sensor, for `chip-tool` to use.
 //
 //     interop-device <state file>
+import Dispatch
 import Foundation
 import Matter
 import MatterNIO
@@ -23,6 +24,17 @@ let device = try await MatterDevice(
     discovery: MulticastDiscovery(), storage: FileStorage(url: URL(fileURLWithPath: CommandLine.arguments[1])))
 try await device.start()
 print("ready", try configuration.setupPayload().qrCode ?? "")
+
+// Takes its leave of the network when it is told to stop.
+signal(SIGTERM, SIG_IGN)
+let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+termination.setEventHandler {
+    Task {
+        await device.stop()
+        exit(0)
+    }
+}
+termination.resume()
 
 // The temperature rises each time the light changes, which gives subscribers something to see.
 var temperature: Int16 = 2000

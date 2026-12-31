@@ -2,9 +2,12 @@
 # Runs swift-matter against the Matter SDK's own programs, in Linux containers:
 #
 #   1. chip-tool commissions and uses interop-device;
-#   2. interop-controller commissions and uses chip-lighting-app.
+#   2. interop-controller commissions and uses chip-lighting-app;
+#   3. the SDK's certification scripts test interop-device.
 #
-# Usage: Interop/run.sh [device|controller]    SKIP_BUILD=1 reuses the last build.
+# Usage: Interop/run.sh [device|controller|certification [<test>…]]    SKIP_BUILD=1 reuses the last build.
+#
+# Without an argument it runs 1 and 2: the certification scripts take a quarter of an hour.
 #
 # Needs Apple's `container` or Docker (CONTAINER=docker). The first run downloads the SDK's
 # image, about 3 GB.
@@ -31,11 +34,11 @@ mkdir -p "$build"
 
 run() {
     "$container" run --rm --cap-add NET_ADMIN --volume "$root/Interop:/interop:ro" --entrypoint /bin/bash \
-        "$sdk_image" "/interop/$1.sh"
+        "$sdk_image" "/interop/$1.sh" "${@:2}"
 }
 
 case "${1:-all}" in
-    device | controller) run "$1" ;;
+    device | controller | certification) run "$@" ;;
     all)
         run device
         run controller

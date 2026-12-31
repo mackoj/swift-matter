@@ -69,6 +69,15 @@ public struct EndpointID: MatterIdentifier {
 public struct ClusterID: MatterIdentifier {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+    /// Whether the number is a standard cluster's or a manufacturer's (section 7.19.2).
+    var isValid: Bool {
+        switch rawValue >> 16 {
+        case 0: rawValue <= 0x7fff
+        case ...0xfff4: (0xfc00...0xfffe).contains(rawValue & 0xffff)
+        default: false
+        }
+    }
 }
 
 public struct AttributeID: MatterIdentifier {
@@ -90,4 +99,6 @@ public struct CommandID: MatterIdentifier {
 public struct DeviceTypeID: MatterIdentifier {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+    var isValid: Bool { rawValue >> 16 <= 0xfff4 && rawValue & 0xffff <= 0xbfff }
 }

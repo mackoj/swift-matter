@@ -139,6 +139,9 @@ enum CASE {
             let peerID = try tlv.field(2).unsigned(UInt16.self)
             let destination = try tlv.field(3).octets(count: 32)
             let peerKey = try tlv.field(4).octets(count: 65)
+            guard (tlv[6] == nil) == (tlv[7] == nil) else {
+                throw MatterError.protocolViolation("a resumption identifier without its proof, or the reverse")
+            }
             let match = fabrics.first {
                 MatterCrypto.isEqualInConstantTime(
                     $0.destinationID(node: $0.nodeID, initiatorRandom: random), destination)

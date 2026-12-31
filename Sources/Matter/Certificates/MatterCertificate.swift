@@ -59,6 +59,21 @@ public struct MatterCertificate: Hashable, Sendable {
         subject.lazy.compactMap { if $0.type == type, case .identifier(let id) = $0.value { id } else { nil } }.first
     }
 
+    enum Kind { case root, intermediate, node }
+
+    /// What the subject's identifiers make of the certificate, or `nil` when they do not agree (section 6.5.6.3).
+    var kind: Kind? {
+        let identities = subject.map(\.type).filter { [17, 18, 19, 20, 23].contains($0) }
+        let fabrics = subject.count { $0.type == 21 }
+        guard identities.count == 1, fabrics <= 1 else { return nil }
+        switch identities[0] {
+        case 17: return fabrics == 1 ? .node : nil
+        case 19: return authenticatedTags.isEmpty ? .intermediate : nil
+        case 20: return authenticatedTags.isEmpty ? .root : nil
+        default: return nil
+        }
+    }
+
     var subjectKeyIdentifier: [UInt8]? {
         extensions.lazy.compactMap { if case .subjectKeyIdentifier(let id) = $0 { id } else { nil } }.first
     }
@@ -96,6 +111,7 @@ public struct MatterCertificate: Hashable, Sendable {
             issuer = try Self.name(try tlv.field(3))
             notBefore = try tlv.field(4).unsigned()
             notAfter = try tlv.field(5).unsigned()
+            guard notAfter == 0 || notBefore < notAfter else { throw .unexpectedValue }
             subject = try Self.name(try tlv.field(6))
             publicKey = try tlv.field(9).octets(count: 65)
             guard case .list(let members) = try tlv.field(10) else { throw .unexpectedValue }
@@ -116,6 +132,15 @@ public struct MatterCertificate: Hashable, Sendable {
             let type = tag & 0x7f
             switch member.value {
             case .uint(let value) where (17...23).contains(type):
+                let isValid =
+                    switch type {
+                    case 17: NodeID(rawValue: value).isOperational
+                    case 21: value != 0
+                    // A tag has a version, from 1.
+                    case 22: value <= UInt32.max && value & 0xffff != 0
+                    default: true
+                    }
+                guard isValid else { throw .unexpectedValue }
                 attributes.append(NameAttribute(type: type, value: .identifier(value)))
             case .string(let text) where (1...16).contains(type):
                 attributes.append(NameAttribute(type: type, value: .text(text, isPrintable: tag & 0x80 != 0)))
@@ -285,10 +310,10 @@ public struct MatterCertificate: Hashable, Sendable {
     static func verify(
         node: MatterCertificate, intermediate: MatterCertificate?, root: MatterCertificate
     ) throws(MatterError) {
-        try root.checkIsAuthority(depth: intermediate == nil ? 0 : 1)
+        try root.checkIsAuthority(.root, depth: intermediate == nil ? 0 : 1)
         try root.checkIsSigned(by: root)
         if let intermediate {
-            try intermediate.checkIsAuthority(depth: 0)
+            try intermediate.checkIsAuthority(.intermediate, depth: 0)
             try intermediate.checkIsSigned(by: root)
         }
         try node.checkIsSigned(by: intermediate ?? root)
@@ -298,7 +323,7 @@ public struct MatterCertificate: Hashable, Sendable {
         guard !node.isAuthority, node.keyUsage & 1 != 0, let purposes, purposes.contains(1), purposes.contains(2),
             !node.hasUnknownCriticalExtension
         else { throw .invalidCertificate("not allowed as a node certificate") }
-        guard let nodeID = node.nodeID, nodeID.isOperational, let fabric = node.fabricID, fabric.rawValue != 0 else {
+        guard node.kind == .node, let fabric = node.fabricID else {
             throw .invalidCertificate("no node or fabric identifier")
         }
         for authority in [intermediate, root] {
@@ -310,12 +335,13 @@ public struct MatterCertificate: Hashable, Sendable {
 
     /// Checks a root on its own, before it is trusted.
     func checkIsSelfSignedRoot() throws(MatterError) {
-        try checkIsAuthority(depth: 0)
+        try checkIsAuthority(.root, depth: 0)
         try checkIsSigned(by: self)
     }
 
-    private func checkIsAuthority(depth: Int) throws(MatterError) {
-        guard isAuthority, !hasUnknownCriticalExtension, pathLength.map({ Int($0) >= depth }) ?? true else {
+    private func checkIsAuthority(_ kind: Kind, depth: Int) throws(MatterError) {
+        guard self.kind == kind, isAuthority, !hasUnknownCriticalExtension, pathLength.map({ Int($0) >= depth }) ?? true
+        else {
             throw .invalidCertificate("not allowed as an authority")
         }
     }
