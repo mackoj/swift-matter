@@ -131,7 +131,7 @@ Two parts of Matter are standards of their own, in packages of their own:
 ## Installation
 
 ```swift
-.package(url: "https://github.com/mackoj/swift-matter", branch: "main")
+.package(url: "https://github.com/mackoj/swift-matter", from: "0.1.0")
 ```
 
 Swift 6.2 or later; macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, Linux.
