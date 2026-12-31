@@ -1,7 +1,7 @@
 /// An operational certificate in Matter's TLV form (section 6.5): a root (RCAC), an intermediate (ICAC) or a node's
 /// (NOC).
 ///
-/// It is a compact X.509 certificate: the signature covers the X.509 form, which ``toBeSigned`` rebuilds.
+/// It is a compact X.509 certificate: the signature covers the X.509 form, which `toBeSigned` rebuilds.
 public struct MatterCertificate: Hashable, Sendable {
     /// One attribute of a distinguished name.
     public struct NameAttribute: Hashable, Sendable {

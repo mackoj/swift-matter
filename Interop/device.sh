@@ -1,6 +1,7 @@
 #!/bin/bash
 # chip-tool against interop-device. Runs in the SDK's container.
 set -uo pipefail
+# shellcheck source=Interop/network.sh
 source /interop/network.sh
 
 state=/tmp/state

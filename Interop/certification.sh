@@ -4,6 +4,7 @@
 #
 # Usage: certification.sh [<test>…]    LOGS=<directory> keeps the logs.
 set -uo pipefail
+# shellcheck source=Interop/network.sh
 source /interop/network.sh
 
 wanted=("$@")

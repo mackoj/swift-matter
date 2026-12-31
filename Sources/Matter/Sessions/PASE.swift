@@ -9,6 +9,7 @@ public struct PasscodeVerifier: Hashable, Sendable {
     /// Derives the verifier of a passcode.
     ///
     /// - Parameters:
+    ///   - passcode: the setup passcode.
     ///   - salt: 16 to 32 random bytes, by default new ones.
     ///   - iterations: PBKDF2 rounds, from 1,000 to 100,000.
     public init(passcode: UInt32, salt: [UInt8]? = nil, iterations: UInt32 = 1000) throws {

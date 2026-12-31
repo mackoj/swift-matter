@@ -1,6 +1,7 @@
 #!/bin/bash
 # interop-controller against the SDK's example light. Runs in the SDK's container.
 set -uo pipefail
+# shellcheck source=Interop/network.sh
 source /interop/network.sh
 
 /root/chip-lighting-app --KVS /tmp/kvs --discriminator 3840 --passcode 20202021 >/tmp/light.log 2>&1 &
