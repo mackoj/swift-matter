@@ -23,6 +23,7 @@ against() {
 against chip-lighting-app
 # The one above is grouped with Groupcast, which is newer than the Groups cluster.
 against chip-all-clusters-minimal-app groups
+against chip-bridge-app bridge
 
 # A light that restarts remembers our controller, which then resumes their session.
 start_light() {

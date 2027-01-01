@@ -21,5 +21,5 @@ enum Budget {
     static let owners: Set<String> = ["apple", "swiftlang", "mackoj"]
 
     /// How many public symbols the library has at most. Each one is a promise, so a greater number is a decision too.
-    static let publicSymbols = 970
+    static let publicSymbols = 1000
 }

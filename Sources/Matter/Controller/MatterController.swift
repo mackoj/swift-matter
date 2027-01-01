@@ -28,6 +28,9 @@ public actor MatterController {
     private var lastAddresses: [NodeID: PeerAddress] = [:]
     private var subscriptions: [SubscriptionKey: Subscription] = [:]
     private var nextFollower = 0
+    /// The followers that wait before they try a node again.
+    private var waits: [Int: (node: NodeID, sleep: Task<Void, any Error>)] = [:]
+    private(set) var limits: [NodeID: PathLimits] = [:]
     private(set) var isStopped = false
 
     /// How late a report may be before the node is taken for lost.
@@ -68,6 +71,7 @@ public actor MatterController {
         isStopped = true
         for connection in connections.values { connection.cancel() }
         for subscription in subscriptions.values { subscription.feed.finish() }
+        for wait in waits.values { wait.sleep.cancel() }
         subscriptions = [:]
         await layer.stop()
         await discovery.close()
@@ -210,33 +214,47 @@ public actor MatterController {
         subscriptions[SubscriptionKey(node: node, id: id)] = subscription
     }
 
+    func setLimits(_ limits: PathLimits, of node: NodeID) { self.limits[node] = limits }
+
+    /// Ends the waits of those that follow a node.
+    func reconnect(_ node: NodeID) {
+        for wait in waits.values where wait.node == node { wait.sleep.cancel() }
+    }
+
     /// Keeps a subscription alive, opening another each time it is lost.
     func follow(
-        _ read: ReadRequest, of node: NodeID, minInterval: WholeSeconds, maxInterval: WholeSeconds,
-        _ output: AsyncStream<NodeUpdate>.Continuation
+        _ followed: Followed, of target: MatterNode, from firstEvent: UInt64, minInterval: WholeSeconds,
+        maxInterval: WholeSeconds, _ output: AsyncStream<NodeUpdate>.Continuation
     ) async {
+        let node = target.id
         nextFollower += 1
         let follower = nextFollower
         var delay = Duration.seconds(1)
-        var read = read
-        func forward(_ report: InteractionClient.Report) {
-            if !report.attributes.isEmpty { output.yield(.reports(report.attributes)) }
-            if !report.events.isEmpty { output.yield(.events(report.events)) }
+        var firstEvent = firstEvent
+        func forward(_ report: InteractionClient.Report, isFirst: Bool = false) {
+            let attributes = followed.wanted(report.attributes, isFirst: isFirst)
+            let events = followed.wanted(report.events)
+            if !attributes.isEmpty { output.yield(.reports(NodeReports(attributes))) }
+            if !events.isEmpty { output.yield(.events(events)) }
             // After a reconnection, the node starts with the events that were missed.
             for case .success(let record) in report.events.map(\.result) {
-                read.firstEvent = max(read.firstEvent, record.number &+ 1)
+                firstEvent = max(firstEvent, record.number &+ 1)
             }
         }
         while !Task.isCancelled, !isStopped {
             var session: UInt16?
             let (updates, feed) = AsyncStream.makeStream(of: InteractionClient.Report.self)
             do {
+                let count = followed.attributes.count + followed.events.count
+                let limit = count <= PathLimits.least.subscribe ? count : try await target.limits().subscribe
+                let paths = followed.paths(atMost: limit)
+                let read = ReadRequest(paths: paths.attributes, events: paths.events, firstEvent: firstEvent)
                 let current = try await connect(to: node)
                 session = current
                 let (report, response) = try await InteractionClient(layer: layer, session: current).subscribe(
                     to: read, minInterval: minInterval.rawValue, maxInterval: maxInterval.rawValue,
                     register: { id in await self.register(id, of: node, Subscription(follower: follower, feed: feed)) })
-                forward(report)
+                forward(report, isFirst: true)
                 delay = .seconds(1)
                 // Without news for longer than the node promised, it is gone.
                 func watchdog() -> Task<Void, Never> {
@@ -259,9 +277,16 @@ public actor MatterController {
             }
             subscriptions = subscriptions.filter { $0.value.follower != follower }
             if Task.isCancelled || isStopped { break }
-            output.yield(.unreachable)
             if let session { await drop(session, of: node) }
-            do { try await Task.sleep(for: delay) } catch { break }
+            let sleep = Task { [delay] in try await Task.sleep(for: delay) }
+            waits[follower] = (node, sleep)
+            output.yield(.unreachable(nextAttempt: .now + delay))
+            await withTaskCancellationHandler {
+                _ = await sleep.result
+            } onCancel: {
+                sleep.cancel()
+            }
+            waits[follower] = nil
             delay = min(delay * 2, .seconds(60))
         }
         output.finish()

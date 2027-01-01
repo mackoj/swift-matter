@@ -569,6 +569,34 @@ public enum Descriptor: Cluster {
     public static let serverClusters = Attribute<[ClusterID]>(0x0001)
     public static let clientClusters = Attribute<[ClusterID]>(0x0002)
     public static let parts = Attribute<[EndpointID]>(0x0003)
+    public static let tags = Attribute<[Tag]>(0x0004)
+
+    /// What tells an endpoint apart from its likes, out of the specification's lists: the namespace 8 is about
+    /// positions for instance, and its tag 0 is the left.
+    public struct Tag: TLVConvertible {
+        /// Whose namespace it is, or `nil` for one of the specification.
+        public var manufacturer: VendorID?
+        public var namespace: UInt8
+        public var tag: UInt8
+        /// Words to show, if the maker gave some.
+        public var label: String?
+
+        public init(namespace: UInt8, tag: UInt8, manufacturer: VendorID? = nil, label: String? = nil) {
+            self.manufacturer = manufacturer
+            self.namespace = namespace
+            self.tag = tag
+            self.label = label
+        }
+        public var tlv: TLVValue {
+            .fields([0: manufacturer.tlv, 1: namespace.tlv, 2: tag.tlv, 3: label?.tlv])
+        }
+        public init(tlv: TLVValue) throws(TLVError) {
+            manufacturer = try .init(tlv: tlv[0] ?? .null)
+            namespace = try tlv.field(1).unsigned()
+            tag = try tlv.field(2).unsigned()
+            label = try .init(tlv: tlv[3] ?? .null)
+        }
+    }
 
     /// What an endpoint is, such as a dimmable light, and the revision of its definition.
     public struct DeviceType: TLVConvertible {

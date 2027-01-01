@@ -31,9 +31,14 @@ public struct AttributePath: Hashable, Sendable {
         self.attribute = attribute
     }
 
-    public init<C: Cluster, Value>(_ attribute: Attribute<C, Value>, endpoint: EndpointID? = nil) {
+    init<C: Cluster, Value>(_ attribute: Attribute<C, Value>, endpoint: EndpointID? = nil) {
         self.init(endpoint: endpoint, cluster: attribute.cluster, attribute: attribute.id)
     }
+
+    /// Names an attribute, of every endpoint by default: `.attribute(OnOff.onOff, endpoint: 1)`.
+    public static func attribute<C: Cluster, Value>(
+        _ attribute: Attribute<C, Value>, endpoint: EndpointID? = nil
+    ) -> AttributePath { AttributePath(attribute, endpoint: endpoint) }
 
     /// - Parameter appends: the data is one item, to add to a list.
     func tlv(appends: Bool = false) -> TLVValue {
