@@ -142,6 +142,34 @@ public struct NoFeatures: ClusterFeatures {
     public init(rawValue: UInt32) { self.rawValue = rawValue }
 }
 
+/// A choice among the values of a cluster. One that a newer device sends and this library has no name for is kept.
+///
+/// ```swift
+/// struct Airflow: ClusterEnumeration {
+///     let rawValue: UInt8
+///     static let forward = Self(rawValue: 0)
+///     static let reverse = Self(rawValue: 1)
+/// }
+/// ```
+public protocol ClusterEnumeration: RawRepresentable, TLVConvertible
+where RawValue: FixedWidthInteger & UnsignedInteger & Sendable {
+    init(rawValue: RawValue)
+}
+
+extension ClusterEnumeration {
+    public var tlv: TLVValue { .uint(UInt64(rawValue)) }
+    public init(tlv: TLVValue) throws(TLVError) { self.init(rawValue: try tlv.unsigned()) }
+}
+
+/// A set of a cluster's options, each with its bit. Those that this library has no name for are kept.
+public protocol ClusterBitmap: OptionSet, TLVConvertible
+where RawValue: FixedWidthInteger & UnsignedInteger & Sendable, Element == Self {}
+
+extension ClusterBitmap {
+    public var tlv: TLVValue { .uint(UInt64(rawValue)) }
+    public init(tlv: TLVValue) throws(TLVError) { self.init(rawValue: try tlv.unsigned()) }
+}
+
 /// An attribute of a cluster and the type of its value.
 ///
 /// It is declared in its ``Cluster``, which gives the name `Attribute` its first parameter.

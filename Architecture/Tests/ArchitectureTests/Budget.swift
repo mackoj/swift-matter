@@ -20,6 +20,6 @@ enum Budget {
     /// The GitHub accounts that packages may come from.
     static let owners: Set<String> = ["apple", "swiftlang", "mackoj"]
 
-    /// How many public symbols the library has at most. Each one is a promise, so a greater number is a decision too.
+    /// How many public symbols the handwritten code has at most. Each one is a promise, so a greater number is a decision too.
     static let publicSymbols = 1000
 }
