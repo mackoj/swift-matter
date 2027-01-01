@@ -15,18 +15,19 @@ struct FileStorage: MatterStorage {
     func save(_ bytes: [UInt8]) throws { try Data(bytes).write(to: url, options: .atomic) }
 }
 
-let configuration = DeviceConfiguration(
+let configuration = try DeviceConfiguration(
     vendorID: 0xfff1, productID: 0x8000, vendorName: "Example", productName: "Swift Lamp", serialNumber: "SW-1",
-    uniqueID: "swift-lamp-1", passcode: 20_202_021, discriminator: 3840)
+    uniqueID: "swift-lamp-1", passcode: Passcode(20_202_021), discriminator: Discriminator(3840))
 let device = try await MatterDevice(
     configuration: configuration,
     endpoints: [
-        .colorLight(id: 1), .temperatureSensor(id: 2, value: 2000), .onOffLight(id: 3), .colorTemperatureLight(id: 4),
+        .colorLight(id: 1), .temperatureSensor(id: 2, value: .celsius(20)), .onOffLight(id: 3),
+        .colorTemperatureLight(id: 4),
     ],
     attestation: MatterTestCredentials.deviceAttestation(), transport: UDPTransport(port: UDPTransport.matterPort),
     discovery: MulticastDiscovery(), storage: FileStorage(url: URL(fileURLWithPath: CommandLine.arguments[1])))
 try await device.start()
-print("ready", try configuration.setupPayload().qrCode ?? "")
+print("ready", configuration.setupPayload.qrCode ?? "")
 
 // Takes its leave of the network when it is told to stop.
 signal(SIGTERM, SIG_IGN)
@@ -40,9 +41,9 @@ termination.setEventHandler {
 termination.resume()
 
 // The temperature rises each time the light changes, which gives subscribers something to see.
-var temperature: Int16 = 2000
+var temperature = Temperature.celsius(20)
 for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) {
     print("light", isOn)
-    temperature += 1
+    temperature.rawValue += 1
     try await device.set(TemperatureMeasurement.measuredValue, to: temperature, endpoint: 2)
 }

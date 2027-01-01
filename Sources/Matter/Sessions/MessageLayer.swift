@@ -332,10 +332,10 @@ actor MessageLayer {
             peer = SessionParameters()
             lastHeard = state.lastHeard
         }
-        let isActive = lastHeard.map { .now - $0 < .milliseconds(Int(peer.activeThreshold)) } ?? false
-        var interval = Double(isActive ? peer.activeInterval : peer.idleInterval) * 1.1
-        for _ in 1..<max(attempt, 1) { interval *= 1.6 }
-        return .milliseconds(Int(interval * .random(in: 1...1.25)))
+        let isActive = lastHeard.map { .now - $0 < peer.activeThreshold } ?? false
+        var interval = (isActive ? peer.activeInterval : peer.idleInterval) * 1.1
+        for _ in 1..<max(attempt, 1) { interval = interval * 1.6 }
+        return interval * Double.random(in: 1...1.25)
     }
 
     private func giveUp(_ exchange: Exchange, counter: UInt32) {

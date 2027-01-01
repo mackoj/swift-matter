@@ -29,6 +29,22 @@ import Testing
         await #expect(throws: error) { try await Home().device(endpoints: endpoints) }
     }
 
+    @Test(
+        arguments: [
+            (String(repeating: "é", count: 16), "1.0", nil),
+            (String(repeating: "é", count: 17), "1.0", .invalidLength(of: "vendorName", allowed: 0...32)),
+            ("Example", "", .invalidLength(of: "softwareVersionName", allowed: 1...64)),
+        ] as [(String, String, DeviceDescriptionError?)])
+    func aTextHasALimit(vendorName: String, version: String, error: DeviceDescriptionError?) throws {
+        let (passcode, discriminator) = (Passcode.random(), Discriminator.random())
+        func configure() throws(DeviceDescriptionError) {
+            _ = try DeviceConfiguration(
+                vendorID: 0xfff1, productID: 0x8000, vendorName: vendorName, productName: "Lamp", serialNumber: "1",
+                uniqueID: "1", softwareVersionName: version, passcode: passcode, discriminator: discriminator)
+        }
+        if let error { #expect(throws: error) { try configure() } } else { try configure() }
+    }
+
     @Test func aControllerReadsFeaturesByName() async throws {
         // Given
         let home = Home()

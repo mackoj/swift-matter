@@ -49,7 +49,7 @@ public struct MulticastDiscovery: MatterDiscovery {
         switch advertisement {
         case .commissionable(let discriminator, let vendor, let product, let deviceType, let name, let isEnhanced):
             var subtypes = [
-                "_L\(discriminator)", "_S\(discriminator >> 8)", "_V\(vendor.rawValue)", "_CM",
+                "_L\(discriminator)", "_S\(discriminator.rawValue >> 8)", "_V\(vendor.rawValue)", "_CM",
             ]
             var txt = [
                 ("D", "\(discriminator)"), ("VP", "\(vendor.rawValue)+\(product.rawValue)"),
@@ -70,7 +70,9 @@ public struct MulticastDiscovery: MatterDiscovery {
     }
 
     static func node(_ txt: [String: String], addresses: [PeerAddress]) -> CommissionableNode? {
-        guard let discriminator = txt["D"].flatMap({ UInt16($0) }), !addresses.isEmpty else { return nil }
+        guard let discriminator = txt["D"].flatMap({ UInt16($0) }).flatMap({ try? Discriminator($0) }),
+            !addresses.isEmpty
+        else { return nil }
         let product = (txt["VP"] ?? "").split(separator: "+").map { UInt16($0) }
         return CommissionableNode(
             discriminator: discriminator, vendorID: product.first.flatMap { $0 }.map(VendorID.init(rawValue:)),

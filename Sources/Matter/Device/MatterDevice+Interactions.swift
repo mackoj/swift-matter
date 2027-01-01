@@ -345,7 +345,7 @@ extension MatterDevice {
         if item.path.cluster == Identify.id, item.path.attribute == Identify.identifyTime.id,
             let endpoint = item.path.endpoint
         {
-            identify(for: try UInt16(tlv: new), endpoint: endpoint)
+            identify(for: try WholeSeconds(tlv: new), endpoint: endpoint)
         }
         if item.path.cluster == OnOff.id, let endpoint = item.path.endpoint { updateLightTimer(endpoint) }
     }

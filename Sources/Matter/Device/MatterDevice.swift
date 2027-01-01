@@ -10,19 +10,19 @@ public protocol MatterStorage: Sendable {
 public struct DeviceConfiguration: Hashable, Sendable {
     public var vendorID: VendorID
     public var productID: ProductID
-    public var vendorName: String
-    public var productName: String
-    public var serialNumber: String
+    public let vendorName: String
+    public let productName: String
+    public let serialNumber: String
     /// Tells this device apart, for controllers. It must not change nor reveal the serial number.
-    public var uniqueID: String
-    public var hardwareVersion: UInt16 = 1
-    public var hardwareVersionName = "1"
-    public var softwareVersion: UInt32 = 1
-    public var softwareVersionName = "1.0"
+    public let uniqueID: String
+    public let hardwareVersion: UInt16
+    public let hardwareVersionName: String
+    public let softwareVersion: UInt32
+    public let softwareVersionName: String
     /// The setup passcode. It must be different on every unit of a product.
-    public var passcode: UInt32
-    /// 12 bits that tell the units waiting to be commissioned apart.
-    public var discriminator: UInt16
+    public var passcode: Passcode
+    /// Tells the units waiting to be commissioned apart.
+    public var discriminator: Discriminator
     /// How long a new device can be commissioned after it starts.
     public var commissioningTimeout = Duration.seconds(900)
     public var sessionParameters = SessionParameters()
@@ -30,29 +30,41 @@ public struct DeviceConfiguration: Hashable, Sendable {
     /// memory out: by default the log stays in memory.
     public var savesEventLog = false
 
+    /// Throws ``DeviceDescriptionError/invalidLength(of:allowed:)`` for a text that controllers would refuse: in UTF-8, the
+    /// names of versions have 64 bytes at most, and the other texts 32.
     public init(
         vendorID: VendorID, productID: ProductID, vendorName: String, productName: String, serialNumber: String,
-        uniqueID: String, passcode: UInt32, discriminator: UInt16
-    ) {
+        uniqueID: String, hardwareVersion: UInt16 = 1, hardwareVersionName: String = "1", softwareVersion: UInt32 = 1,
+        softwareVersionName: String = "1.0", passcode: Passcode, discriminator: Discriminator
+    ) throws(DeviceDescriptionError) {
+        for (name, text, allowed) in [
+            ("vendorName", vendorName, 0...32), ("productName", productName, 0...32),
+            ("serialNumber", serialNumber, 0...32), ("uniqueID", uniqueID, 0...32),
+            ("hardwareVersionName", hardwareVersionName, 1...64), ("softwareVersionName", softwareVersionName, 1...64),
+        ] where !allowed.contains(text.utf8.count) {
+            throw .invalidLength(of: name, allowed: allowed)
+        }
         self.vendorID = vendorID
         self.productID = productID
         self.vendorName = vendorName
         self.productName = productName
         self.serialNumber = serialNumber
         self.uniqueID = uniqueID
+        self.hardwareVersion = hardwareVersion
+        self.hardwareVersionName = hardwareVersionName
+        self.softwareVersion = softwareVersion
+        self.softwareVersionName = softwareVersionName
         self.passcode = passcode
         self.discriminator = discriminator
     }
 
-    /// The codes to print on the device. Throws when the passcode is not allowed.
-    public func setupPayload() throws(MatterError) -> SetupPayload {
-        guard discriminator < 4096 else { throw .invalidSetupCode }
-        return try SetupPayload(
-            passcode: passcode, discriminator: .long(discriminator), vendorID: vendorID, productID: productID)
+    /// The codes to print on the device.
+    public var setupPayload: SetupPayload {
+        SetupPayload(passcode: passcode, discriminator: discriminator, vendorID: vendorID, productID: productID)
     }
 }
 
-/// What is wrong with the endpoints given to a ``MatterDevice``.
+/// What is wrong with the description of a ``MatterDevice``.
 @nonexhaustive
 public enum DeviceDescriptionError: Error, Hashable, Sendable {
     /// Two endpoints have this number, or one has 0, which is the device itself.
@@ -61,6 +73,8 @@ public enum DeviceDescriptionError: Error, Hashable, Sendable {
     case clusterUsedTwice(ClusterID, endpoint: EndpointID)
     /// A light can't make these whites: mireds go from 1 to 65 279.
     case invalidWhites(ClosedRange<UInt16>)
+    /// A text of the ``DeviceConfiguration`` is too long, or empty when it can't be. Lengths are in bytes of UTF-8.
+    case invalidLength(of: String, allowed: ClosedRange<Int>)
 }
 
 /// A Matter device: it can be commissioned by any controller, answers its reads and commands, and reports its changes.
@@ -98,7 +112,7 @@ public actor MatterDevice {
 
     struct CommissioningWindow {
         var verifier: PasscodeVerifier
-        var discriminator: UInt16
+        var discriminator: Discriminator
         /// Set when an administrator opened it, with the vendor that manages its fabric. The fabric may have left since.
         var opener: (fabric: FabricIndex?, vendor: VendorID)?
         var failures = 0
@@ -176,7 +190,6 @@ public actor MatterDevice {
         configuration: DeviceConfiguration, endpoints: [DeviceEndpoint], attestation: DeviceAttestation,
         transport: any MatterTransport, discovery: any MatterDiscovery, storage: any MatterStorage
     ) async throws {
-        _ = try configuration.setupPayload()
         self.configuration = configuration
         self.attestation = attestation
         self.discovery = discovery
@@ -292,11 +305,8 @@ public actor MatterDevice {
         try await save()
     }
 
-    /// Time since the device started.
-    var uptimeMilliseconds: UInt64 {
-        let (seconds, attoseconds) = (ContinuousClock.now - startTime).components
-        return UInt64(seconds) * 1000 + UInt64(attoseconds / 1_000_000_000_000_000)
-    }
+    /// Time since the device started, in whole milliseconds as in the protocol.
+    var uptime: Duration { .milliseconds(Int64(clamping: UInt64.milliseconds(of: ContinuousClock.now - startTime))) }
 
     // MARK: Attributes
 
@@ -360,10 +370,11 @@ public actor MatterDevice {
     }
 
     /// Counts Identify's time down to zero.
-    func identify(for seconds: UInt16, endpoint: EndpointID) {
+    func identify(for time: WholeSeconds, endpoint: EndpointID) {
         identifying.removeValue(forKey: endpoint)?.cancel()
         let path = AttributePath(Identify.identifyTime, endpoint: endpoint)
-        setValue(seconds.tlv, at: path)
+        setValue(time.tlv, at: path)
+        let seconds = time.rawValue
         guard seconds > 0 else { return }
         identifying[endpoint] = Task { [weak self] in
             for left in (0..<seconds).reversed() {
@@ -417,7 +428,7 @@ public actor MatterDevice {
     /// - Parameter fabric: set for an event that only this fabric may know of.
     func record(_ fields: TLVValue, at path: EventPath, fabric: FabricIndex? = nil) {
         guard let server = server(at: path) else { return }
-        eventLog.append(path, fields, priority: server.priority, uptime: uptimeMilliseconds, fabric: fabric)
+        eventLog.append(path, fields, priority: server.priority, uptime: uptime, fabric: fabric)
         if isStarted, eventLog.needsReserve { Task { try? await save() } }
         guard let entry = eventLog.entries.last else { return }
         for (id, subscription) in subscriptions
@@ -448,7 +459,7 @@ public actor MatterDevice {
     // MARK: Advertising
 
     func openWindow(
-        verifier: PasscodeVerifier, discriminator: UInt16, opener: (fabric: FabricIndex?, vendor: VendorID)?,
+        verifier: PasscodeVerifier, discriminator: Discriminator, opener: (fabric: FabricIndex?, vendor: VendorID)?,
         for duration: Duration?
     ) {
         window?.timer?.cancel()

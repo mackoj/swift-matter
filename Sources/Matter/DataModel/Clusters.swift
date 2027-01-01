@@ -18,10 +18,10 @@ public enum OnOff: Cluster {
     public static let onOff = Attribute<Bool>(0x0000)
     /// Whether the next ``OffWithEffect`` stores the scene.
     public static let globalSceneControl = Attribute<Bool>(0x4000)
-    /// Tenths of a second until the light turns off, or 0 for never.
-    public static let onTime = Attribute<UInt16>(0x4001)
-    /// Tenths of a second during which ``OnWithTimedOff`` leaves the light off.
-    public static let offWaitTime = Attribute<UInt16>(0x4002)
+    /// How long until the light turns off, or zero for never.
+    public static let onTime = Attribute<TenthsOfSecond>(0x4001)
+    /// How long ``OnWithTimedOff`` leaves the light off.
+    public static let offWaitTime = Attribute<TenthsOfSecond>(0x4002)
     /// After a power cut: 0 for off, 1 for on, 2 for the contrary of before, `nil` for the same as before.
     public static let startUpOnOff = Attribute<UInt8?>(0x4003)
 
@@ -78,12 +78,11 @@ public enum OnOff: Cluster {
         public static let id: CommandID = 0x42
         /// Does nothing to a light that is off.
         public var onlyWhenOn: Bool
-        /// Tenths of a second, below 65 535.
-        public var onTime: UInt16
-        /// Tenths of a second, below 65 535, during which the same command leaves the light off once it turned off.
-        public var offWaitTime: UInt16
+        public var onTime: TenthsOfSecond
+        /// How long the same command leaves the light off once it turned off.
+        public var offWaitTime: TenthsOfSecond
 
-        public init(onTime: UInt16, offWaitTime: UInt16 = 0, onlyWhenOn: Bool = false) {
+        public init(onTime: TenthsOfSecond, offWaitTime: TenthsOfSecond = .zero, onlyWhenOn: Bool = false) {
             self.onTime = onTime
             self.offWaitTime = offWaitTime
             self.onlyWhenOn = onlyWhenOn
@@ -91,8 +90,8 @@ public enum OnOff: Cluster {
         public var tlv: TLVValue { .fields([0: .uint(onlyWhenOn ? 1 : 0), 1: onTime.tlv, 2: offWaitTime.tlv]) }
         public init(tlv: TLVValue) throws(TLVError) {
             onlyWhenOn = try tlv.field(0).unsigned(UInt8.self) & 1 != 0
-            onTime = try tlv.field(1).unsigned()
-            offWaitTime = try tlv.field(2).unsigned()
+            onTime = try TenthsOfSecond(tlv: tlv.field(1))
+            offWaitTime = try TenthsOfSecond(tlv: tlv.field(2))
         }
     }
 }
@@ -287,8 +286,8 @@ public enum LevelControl: Cluster {
     }
 
     public static let currentLevel = Attribute<UInt8?>(0x0000)
-    /// Tenths of a second until the end of the change under way.
-    public static let remainingTime = Attribute<UInt16>(0x0001)
+    /// How long until the end of the change under way.
+    public static let remainingTime = Attribute<TenthsOfSecond>(0x0001)
     public static let minLevel = Attribute<UInt8>(0x0002)
     public static let maxLevel = Attribute<UInt8>(0x0003)
     public static let options = Attribute<UInt8>(0x000f)
@@ -298,7 +297,7 @@ public enum LevelControl: Cluster {
     public static let startUpCurrentLevel = Attribute<UInt8?>(0x4000)
 
     /// The fields that every movement shares.
-    private static func fields(_ first: UInt8, _ transition: UInt16?) -> TLVValue {
+    private static func fields(_ first: UInt8, _ transition: TenthsOfSecond?) -> TLVValue {
         .fields([0: .uint(UInt64(first)), 1: transition.tlv, 2: .uint(0), 3: .uint(0)])
     }
 
@@ -308,10 +307,10 @@ public enum LevelControl: Cluster {
         public typealias Cluster = LevelControl
         public static let id: CommandID = 0x00
         public var level: UInt8
-        /// Tenths of a second, or `nil` for the device's own pace.
-        public var transitionTime: UInt16?
+        /// `nil` for the device's own pace.
+        public var transitionTime: TenthsOfSecond?
 
-        public init(level: UInt8, transitionTime: UInt16? = nil) {
+        public init(level: UInt8, transitionTime: TenthsOfSecond? = nil) {
             self.level = level
             self.transitionTime = transitionTime
         }
@@ -328,10 +327,10 @@ public enum LevelControl: Cluster {
         public typealias Cluster = LevelControl
         public static let id: CommandID = 0x04
         public var level: UInt8
-        /// Tenths of a second, or `nil` for the device's own pace.
-        public var transitionTime: UInt16?
+        /// `nil` for the device's own pace.
+        public var transitionTime: TenthsOfSecond?
 
-        public init(level: UInt8, transitionTime: UInt16? = nil) {
+        public init(level: UInt8, transitionTime: TenthsOfSecond? = nil) {
             self.level = level
             self.transitionTime = transitionTime
         }
@@ -382,10 +381,10 @@ public enum LevelControl: Cluster {
         public var direction: Direction
         /// From 1.
         public var size: UInt8
-        /// Tenths of a second, or `nil` for the device's own pace.
-        public var transitionTime: UInt16?
+        /// `nil` for the device's own pace.
+        public var transitionTime: TenthsOfSecond?
 
-        public init(_ direction: Direction, size: UInt8, transitionTime: UInt16? = nil) {
+        public init(_ direction: Direction, size: UInt8, transitionTime: TenthsOfSecond? = nil) {
             self.direction = direction
             self.size = size
             self.transitionTime = transitionTime
@@ -439,10 +438,10 @@ public enum LevelControl: Cluster {
         public var direction: Direction
         /// From 1.
         public var size: UInt8
-        /// Tenths of a second, or `nil` for the device's own pace.
-        public var transitionTime: UInt16?
+        /// `nil` for the device's own pace.
+        public var transitionTime: TenthsOfSecond?
 
-        public init(_ direction: Direction, size: UInt8, transitionTime: UInt16? = nil) {
+        public init(_ direction: Direction, size: UInt8, transitionTime: TenthsOfSecond? = nil) {
             self.direction = direction
             self.size = size
             self.transitionTime = transitionTime
@@ -472,40 +471,40 @@ public enum LevelControl: Cluster {
 /// Identify (application cluster specification, section 1.2): the device shows which one it is.
 public enum Identify: Cluster {
     public static let id: ClusterID = 0x0003
-    /// Seconds left.
-    public static let identifyTime = Attribute<UInt16>(0x0000)
+    /// The time left.
+    public static let identifyTime = Attribute<WholeSeconds>(0x0000)
     public static let identifyType = Attribute<UInt8>(0x0001)
 
-    /// Makes the endpoint show itself for some seconds, or stop at 0.
+    /// Makes the endpoint show itself for a while, or stop.
     public struct Identify: ClusterCommand {
         public typealias Response = NoFields
         public typealias Cluster = Matter.Identify
         public static let id: CommandID = 0x00
-        /// Seconds. Zero stops.
-        public var time: UInt16
+        /// Zero stops.
+        public var time: WholeSeconds
 
-        public init(time: UInt16) { self.time = time }
+        public init(time: WholeSeconds) { self.time = time }
         public var tlv: TLVValue { .fields([0: time.tlv]) }
-        public init(tlv: TLVValue) throws(TLVError) { time = try tlv.field(0).unsigned() }
+        public init(tlv: TLVValue) throws(TLVError) { time = try WholeSeconds(tlv: tlv.field(0)) }
     }
 }
 
-/// Temperature Measurement (application cluster specification, section 2.3), in hundredths of a degree Celsius.
+/// Temperature Measurement (application cluster specification, section 2.3).
 public enum TemperatureMeasurement: Cluster {
     public static let id: ClusterID = 0x0402
     /// `nil` while unknown.
-    public static let measuredValue = Attribute<Int16?>(0x0000)
-    public static let minMeasuredValue = Attribute<Int16?>(0x0001)
-    public static let maxMeasuredValue = Attribute<Int16?>(0x0002)
+    public static let measuredValue = Attribute<Temperature?>(0x0000)
+    public static let minMeasuredValue = Attribute<Temperature?>(0x0001)
+    public static let maxMeasuredValue = Attribute<Temperature?>(0x0002)
 }
 
-/// Relative Humidity Measurement (application cluster specification, section 2.6), in hundredths of a percent.
+/// Relative Humidity Measurement (application cluster specification, section 2.6).
 public enum HumidityMeasurement: Cluster {
     public static let id: ClusterID = 0x0405
     /// `nil` while unknown.
-    public static let measuredValue = Attribute<UInt16?>(0x0000)
-    public static let minMeasuredValue = Attribute<UInt16?>(0x0001)
-    public static let maxMeasuredValue = Attribute<UInt16?>(0x0002)
+    public static let measuredValue = Attribute<Percentage?>(0x0000)
+    public static let minMeasuredValue = Attribute<Percentage?>(0x0001)
+    public static let maxMeasuredValue = Attribute<Percentage?>(0x0002)
 }
 
 /// Boolean State (application cluster specification, section 1.7): for a contact sensor, `true` is closed.

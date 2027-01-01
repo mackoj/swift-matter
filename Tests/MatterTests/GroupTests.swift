@@ -157,7 +157,7 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
         // When
         try await node.invoke(Groups.AddGroupIfIdentifying(group: 1), endpoint: 1)
         let before = try await node.invoke(Groups.GetGroupMembership(), endpoint: 1).groups
-        try await node.invoke(Identify.Identify(time: 60), endpoint: 1)
+        try await node.invoke(Identify.Identify(time: .seconds(60)), endpoint: 1)
         try await node.invoke(Groups.AddGroupIfIdentifying(group: 1), endpoint: 1)
         let after = try await node.invoke(Groups.GetGroupMembership(), endpoint: 1).groups
 

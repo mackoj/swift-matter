@@ -12,9 +12,9 @@ public struct PasscodeVerifier: Hashable, Sendable {
     ///   - passcode: the setup passcode.
     ///   - salt: 16 to 32 random bytes, by default new ones.
     ///   - iterations: PBKDF2 rounds, from 1,000 to 100,000.
-    public init(passcode: UInt32, salt: [UInt8]? = nil, iterations: UInt32 = 1000) throws {
+    public init(passcode: Passcode, salt: [UInt8]? = nil, iterations: UInt32 = 1000) throws {
         let salt = salt ?? randomBytes(32)
-        guard Self.isValid(salt: salt, iterations: iterations), SetupPayload.isValid(passcode: passcode) else {
+        guard Self.isValid(salt: salt, iterations: iterations) else {
             throw MatterError.invalidSetupCode
         }
         record = try Self.secret(passcode: passcode, salt: salt, iterations: iterations).verifierRecord()
@@ -38,9 +38,9 @@ public struct PasscodeVerifier: Hashable, Sendable {
         (16...32).contains(salt.count) && (1000...100_000).contains(iterations)
     }
 
-    static func secret(passcode: UInt32, salt: [UInt8], iterations: UInt32) throws -> SPAKE2Plus.ProverSecret {
+    static func secret(passcode: Passcode, salt: [UInt8], iterations: UInt32) throws -> SPAKE2Plus.ProverSecret {
         let material = try MatterCrypto.pbkdf2(
-            password: passcode.littleEndianBytes, salt: salt, iterations: Int(iterations), count: 80)
+            password: passcode.rawValue.littleEndianBytes, salt: salt, iterations: Int(iterations), count: 80)
         return try SPAKE2Plus.ProverSecret(w0s: Array(material[..<40]), w1s: Array(material[40...]))
     }
 }
@@ -56,7 +56,7 @@ enum PASE {
     }
 
     /// The commissioner's side. Returns the session's identifier.
-    static func initiate(to address: PeerAddress, passcode: UInt32, on layer: MessageLayer) async throws -> UInt16 {
+    static func initiate(to address: PeerAddress, passcode: Passcode, on layer: MessageLayer) async throws -> UInt16 {
         let localID = await layer.reserveSessionID()
         let exchange = await layer.openUnsecured(to: address)
         do {

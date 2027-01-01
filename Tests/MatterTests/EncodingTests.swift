@@ -59,23 +59,47 @@ import Testing
         let manual = try SetupPayload(code: "3497-011-2332")
 
         // Then
-        #expect(code.passcode == 20_202_021)
-        #expect(code.discriminator == .long(3840))
+        #expect(code.passcode.rawValue == 20_202_021)
+        #expect(code.discriminator?.rawValue == 3840)
         #expect(code.vendorID == 0xfff1)
         #expect(code.productID == 0x8001)
         #expect(code.qrCode == "MT:-24J042C00KA0648G00")
         #expect(code.manualCode == "34970112332")
-        #expect(manual.passcode == 20_202_021)
-        #expect(manual.discriminator == .short(15))
-        #expect(manual.discriminator.matches(3840))
+        #expect(manual.passcode == code.passcode)
+        #expect(manual.discriminator == nil)
+        #expect(manual.qrCode == nil)
+    }
+
+    /// Digits hold the 4 upper bits of a discriminator only, and may not say who made the device.
+    @Test(
+        arguments: [
+            (3840, 0xfff1, 0x8001, true, true), (3841, 0xfff1, 0x8001, false, true),
+            (256, 0xfff1, 0x8001, false, false),
+            (3840, 0xfff2, 0x8001, false, true), (3840, nil, nil, true, true),
+        ] as [(UInt16, VendorID?, ProductID?, Bool, Bool)])
+    func findsTheDeviceOfACode(
+        discriminator: UInt16, vendor: VendorID?, product: ProductID?, byQRCode: Bool, byDigits: Bool
+    ) throws {
+        let node = CommissionableNode(
+            discriminator: try Discriminator(discriminator), vendorID: vendor, productID: product, addresses: [])
+        #expect(try SetupPayload(code: "MT:-24J042C00KA0648G00").matches(node) == byQRCode)
+        #expect(try SetupPayload(code: "3497-011-2332").matches(node) == byDigits)
     }
 
     @Test func roundTripsALongManualCode() throws {
-        let payload = try SetupPayload(
-            passcode: 99_999_998, discriminator: .short(9), vendorID: 65_521, productID: 32_768, rendezvous: [],
-            flow: 2)
+        // Given
+        var payload = SetupPayload(
+            passcode: try Passcode(99_999_998), discriminator: try Discriminator(0x923), vendorID: 65_521,
+            productID: 32_768, rendezvous: [], flow: .custom)
         #expect(payload.manualCode.count == 21)
-        #expect(try SetupPayload(code: payload.manualCode) == payload)
+
+        // When
+        let read = try SetupPayload(code: payload.manualCode)
+
+        // Then
+        #expect(read.manualCode == payload.manualCode)
+        payload.discriminator = nil
+        #expect(read == payload)
     }
 
     @Test(arguments: [
@@ -98,11 +122,17 @@ import Testing
             ("52927623630456200032", 38_728_284, 0x5, 4562, 32), ("40000100000000100001", 1, 0, 1, 1),
             ("0000010000", 1, 0, 0, 0),
         ] as [(String, UInt32, UInt8, UInt16, UInt16)])
-    func readsTheSDKsManualCodes(_ digits: String, passcode: UInt32, short: UInt8, vendor: UInt16, product: UInt16) {
+    func readsTheSDKsManualCodes(
+        _ digits: String, passcode: UInt32, short: UInt8, vendor: UInt16, product: UInt16
+    )
+        throws
+    {
         let payloads = payloads(digits)
         #expect(payloads.count == 1)
-        #expect(payloads.first?.passcode == passcode)
-        #expect(payloads.first?.discriminator == .short(short))
+        #expect(payloads.first?.passcode.rawValue == passcode)
+        #expect(payloads.first?.discriminator == nil)
+        let node = CommissionableNode(discriminator: try Discriminator(UInt16(short) << 8 | 1), addresses: [])
+        #expect(payloads.first?.matches(node) == true)
         #expect(payloads.first?.vendorID.rawValue == vendor)
         #expect(payloads.first?.productID.rawValue == product)
     }
@@ -123,19 +153,22 @@ import Testing
 
     @Test(
         arguments: [
-            (0, 0, 0, "2412950753"), (2, 0, 0, "64129507530000000000"), (2, 1, 1, "64129507530000100001"),
-            (2, 45367, 14526, "64129507534536714526"),
-        ] as [(UInt8, UInt16, UInt16, String)])
-    func writesTheSDKsManualCodes(flow: UInt8, vendor: UInt16, product: UInt16, digits: String) throws {
-        let payload = try SetupPayload(
-            passcode: 12_345_679, discriminator: .long(2560), vendorID: VendorID(rawValue: vendor),
+            (.standard, 0, 0, "2412950753"), (.custom, 0, 0, "64129507530000000000"),
+            (.custom, 1, 1, "64129507530000100001"),
+            (.custom, 45367, 14526, "64129507534536714526"),
+        ] as [(SetupPayload.Flow, UInt16, UInt16, String)])
+    func writesTheSDKsManualCodes(flow: SetupPayload.Flow, vendor: UInt16, product: UInt16, digits: String) throws {
+        let payload = SetupPayload(
+            passcode: try Passcode(12_345_679), discriminator: try Discriminator(2560),
+            vendorID: VendorID(rawValue: vendor),
             productID: ProductID(rawValue: product), flow: flow)
         #expect(payload.manualCode.dropLast() == digits)
     }
 
     @Test func readsAndWritesTheSDKsQRCode() throws {
-        let payload = try SetupPayload(
-            passcode: 2048, discriminator: .long(128), vendorID: 12, productID: 1, rendezvous: .softAccessPoint)
+        let payload = SetupPayload(
+            passcode: try Passcode(2048), discriminator: try Discriminator(128), vendorID: 12, productID: 1,
+            rendezvous: .softAccessPoint)
         #expect(payload.qrCode == "MT:M5L90MP500K64J00000")
         #expect(try SetupPayload(code: "MT:M5L90MP500K64J00000") == payload)
         // Another alphabet, another length, and several payloads in one code.
@@ -155,9 +188,14 @@ import Testing
         }
     }
 
+    @Test func aDiscriminatorHas12Bits() throws {
+        #expect(try Discriminator(4095).rawValue == 4095)
+        #expect(throws: MatterError.invalidSetupCode) { try Discriminator(4096) }
+    }
+
     @Test func refusesTrivialPasscodes() {
         for passcode in [0, 11_111_111, 99_999_999, 12_345_678, 87_654_321, 100_000_000] as [UInt32] {
-            #expect(!SetupPayload.isValid(passcode: passcode))
+            #expect(throws: MatterError.invalidSetupCode) { try Passcode(passcode) }
         }
     }
 }

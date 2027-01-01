@@ -22,17 +22,17 @@ import Testing
         let values = await device.values(of: LevelControl.currentLevel, endpoint: 1)
 
         // When
-        try await node.invoke(LevelControl.MoveToLevel(level: 54, transitionTime: 10), endpoint: 1)
+        try await node.invoke(LevelControl.MoveToLevel(level: 54, transitionTime: .seconds(1)), endpoint: 1)
 
         // Then
-        #expect(await device.value(of: LevelControl.remainingTime, endpoint: 1) ?? 0 > 0)
+        #expect(await device.value(of: LevelControl.remainingTime, endpoint: 1) ?? .zero > .zero)
         for await level in values {
             levels.append(level ?? 0)
             if level == 54 { break }
         }
         #expect(levels.count > 4)
         #expect(levels == levels.sorted(by: >))
-        #expect(try await eventually { await device.value(of: LevelControl.remainingTime, endpoint: 1) == 0 })
+        #expect(try await eventually { await device.value(of: LevelControl.remainingTime, endpoint: 1) == .zero })
         #expect(await device.value(of: OnOff.onOff, endpoint: 1) == true)
     }
 
@@ -63,7 +63,7 @@ import Testing
         let (device, node) = try await light(.dimmableLight(id: 1, isOn: true, level: 20))
 
         // When
-        try await node.invoke(LevelControl.StepWithOnOff(.down, size: 200, transitionTime: 5), endpoint: 1)
+        try await node.invoke(LevelControl.StepWithOnOff(.down, size: 200, transitionTime: .seconds(0.5)), endpoint: 1)
 
         // Then
         #expect(await device.value(of: OnOff.onOff, endpoint: 1) == true)
@@ -74,13 +74,13 @@ import Testing
     @Test func turningOffStopsAFade() async throws {
         // Given
         let (device, node) = try await light()
-        try await node.invoke(LevelControl.MoveToLevel(level: 1, transitionTime: 100), endpoint: 1)
+        try await node.invoke(LevelControl.MoveToLevel(level: 1, transitionTime: .seconds(10)), endpoint: 1)
 
         // When
         try await device.set(OnOff.onOff, to: false, endpoint: 1)
 
         // Then
-        #expect(await device.value(of: LevelControl.remainingTime, endpoint: 1) == 0)
+        #expect(await device.value(of: LevelControl.remainingTime, endpoint: 1) == .zero)
         let level = await device.value(of: LevelControl.currentLevel, endpoint: 1)
         try await Task.sleep(for: .milliseconds(100))
         #expect(await device.value(of: LevelControl.currentLevel, endpoint: 1) == level)
@@ -120,7 +120,7 @@ import Testing
     @Test func aTimedLightTurnsOffAndWaits() async throws {
         // Given
         let (device, node) = try await light(.onOffLight(id: 1))
-        let command = OnOff.OnWithTimedOff(onTime: 3, offWaitTime: 200)
+        let command = OnOff.OnWithTimedOff(onTime: .seconds(0.3), offWaitTime: .seconds(20))
 
         // When
         try await node.invoke(command, endpoint: 1)
@@ -129,7 +129,7 @@ import Testing
         #expect(await device.value(of: OnOff.onOff, endpoint: 1) == true)
         #expect(try await eventually { await device.value(of: OnOff.onOff, endpoint: 1) == false })
         // The time ended by itself: nobody has to wait.
-        #expect(await device.value(of: OnOff.offWaitTime, endpoint: 1) == 0)
+        #expect(await device.value(of: OnOff.offWaitTime, endpoint: 1) == .zero)
 
         // When it is turned off before the end
         try await node.invoke(command, endpoint: 1)
@@ -138,8 +138,8 @@ import Testing
 
         // Then
         #expect(await device.value(of: OnOff.onOff, endpoint: 1) == false)
-        #expect(await device.value(of: OnOff.onTime, endpoint: 1) == 0)
-        #expect(await device.value(of: OnOff.offWaitTime, endpoint: 1) ?? 0 > 0)
+        #expect(await device.value(of: OnOff.onTime, endpoint: 1) == .zero)
+        #expect(await device.value(of: OnOff.offWaitTime, endpoint: 1) ?? .zero > .zero)
     }
 
     @Test(arguments: [(0, true, false), (1, false, true), (2, true, false), (2, false, true), (nil, true, true)])
@@ -167,7 +167,9 @@ import Testing
         // Then
         #expect(await status { try await node.write(OnOff.startUpOnOff, 3, endpoint: 1) } == .constraintError)
         #expect(
-            await status { try await node.invoke(OnOff.OnWithTimedOff(onTime: 0xffff), endpoint: 1) }
+            await status {
+                try await node.invoke(OnOff.OnWithTimedOff(onTime: TenthsOfSecond(rawValue: 0xffff)), endpoint: 1)
+            }
                 == .constraintError)
         #expect(
             await status { try await node.invoke(LevelControl.MoveToLevel(level: 255), endpoint: 1) }

@@ -88,17 +88,18 @@ public struct MatterNode: Sendable {
     ///   - paths: the attributes to follow, three paths at most to suit any node, events included.
     ///   - events: the events to follow.
     ///   - firstEvent: the number of the first event wanted, such as the one after the last you have.
-    ///   - minInterval: seconds during which the node groups changes.
-    ///   - maxInterval: seconds within which the node shows that it is alive. A lost node is noticed after that.
+    ///   - minInterval: how long the node may group changes, in whole seconds.
+    ///   - maxInterval: the longest silence of a node that is alive, in whole seconds. A lost node is noticed after that.
     public func updates(
-        of paths: [AttributePath], events: [EventPath] = [], from firstEvent: UInt64 = 0, minInterval: UInt16 = 0,
-        maxInterval: UInt16 = 60
+        of paths: [AttributePath], events: [EventPath] = [], from firstEvent: UInt64 = 0, minInterval: Duration = .zero,
+        maxInterval: Duration = .seconds(60)
     ) -> AsyncStream<NodeUpdate> {
         let (stream, continuation) = AsyncStream.makeStream(of: NodeUpdate.self)
         let task = Task { [controller, id] in
             await controller.follow(
-                ReadRequest(paths: paths, events: events, firstEvent: firstEvent), of: id, minInterval: minInterval,
-                maxInterval: maxInterval, continuation)
+                ReadRequest(paths: paths, events: events, firstEvent: firstEvent), of: id,
+                minInterval: WholeSeconds(minInterval),
+                maxInterval: WholeSeconds(maxInterval), continuation)
         }
         continuation.onTermination = { _ in task.cancel() }
         return stream
@@ -155,16 +156,15 @@ public struct MatterNode: Sendable {
     public nonisolated(nonsending) func openCommissioningWindow(
         for duration: Duration = .seconds(180)
     ) async throws -> SetupPayload {
-        var passcode: UInt32
-        repeat { passcode = .random(in: 1...99_999_998) } while !SetupPayload.isValid(passcode: passcode)
-        let discriminator = UInt16.random(in: 0..<4096)
+        let passcode = Passcode.random()
+        let discriminator = Discriminator.random()
         let verifier = try PasscodeVerifier(passcode: passcode)
         let fields = TLVValue.fields([
             0: .uint(UInt64(clamping: duration.components.seconds)), 1: .bytes(verifier.serialized),
-            2: discriminator.tlv, 3: verifier.iterations.tlv, 4: .bytes(verifier.salt),
+            2: discriminator.rawValue.tlv, 3: verifier.iterations.tlv, 4: .bytes(verifier.salt),
         ])
         _ = try await invoke(CommandPath(endpoint: 0, cluster: 0x003c, command: 0x00), fields: fields, isTimed: true)
-        return try SetupPayload(passcode: passcode, discriminator: .long(discriminator))
+        return SetupPayload(passcode: passcode, discriminator: discriminator)
     }
 
     /// Makes the node leave the fabric.

@@ -159,7 +159,7 @@ public actor MatterController {
 
     /// Keeps a subscription alive, opening another each time it is lost.
     func follow(
-        _ read: ReadRequest, of node: NodeID, minInterval: UInt16, maxInterval: UInt16,
+        _ read: ReadRequest, of node: NodeID, minInterval: WholeSeconds, maxInterval: WholeSeconds,
         _ output: AsyncStream<NodeUpdate>.Continuation
     ) async {
         nextFollower += 1
@@ -181,7 +181,7 @@ public actor MatterController {
                 let current = try await connect(to: node)
                 session = current
                 let (report, response) = try await InteractionClient(layer: layer, session: current).subscribe(
-                    to: read, minInterval: minInterval, maxInterval: maxInterval,
+                    to: read, minInterval: minInterval.rawValue, maxInterval: maxInterval.rawValue,
                     register: { id in await self.register(id, of: node, Subscription(follower: follower, feed: feed)) })
                 forward(report)
                 delay = .seconds(1)
@@ -271,11 +271,7 @@ public actor MatterController {
         let nodes = try await discovery.commissionableNodes()
         let (stream, continuation) = AsyncStream.makeStream(of: [PeerAddress].self)
         let filter = Task {
-            for await node in nodes
-            where payload.discriminator.matches(node.discriminator)
-                && (payload.vendorID == 0 || node.vendorID == nil || node.vendorID == payload.vendorID)
-                && (payload.productID == 0 || node.productID == nil || node.productID == payload.productID)
-            { continuation.yield(node.addresses) }
+            for await node in nodes where payload.matches(node) { continuation.yield(node.addresses) }
             continuation.finish()
         }
         continuation.onTermination = { _ in filter.cancel() }
