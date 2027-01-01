@@ -284,9 +284,14 @@ actor MessageLayer {
 
     /// The next message of the exchange.
     func receive(_ exchange: Exchange, timeout: Duration) async throws -> Message {
-        guard let state = exchanges[exchange] else { throw MatterError.closed }
-        precondition(state.waiter == nil, "one receive at a time")
-        if !state.inbox.isEmpty { return exchanges[exchange]!.inbox.removeFirst() }
+        guard var state = exchanges[exchange] else { throw MatterError.closed }
+        // Only this library receives, one message at a time: a second wait would take the first one's place.
+        assert(state.waiter == nil, "one receive at a time")
+        if !state.inbox.isEmpty {
+            let message = state.inbox.removeFirst()
+            exchanges[exchange] = state
+            return message
+        }
         if let failure = state.failure { throw failure }
         nextWaiter += 1
         let id = nextWaiter
@@ -362,9 +367,10 @@ actor MessageLayer {
     private func seal(_ message: Message, on key: SessionKey) throws(MatterError) -> (bytes: [UInt8], counter: UInt32) {
         switch key {
         case .secure(let id):
-            guard sessions[id] != nil else { throw .closed }
-            sessions[id]!.lastUsed = .now
-            return try sessions[id]!.seal(message)
+            guard var session = sessions[id] else { throw .closed }
+            defer { sessions[id] = session }
+            session.lastUsed = .now
+            return try session.seal(message)
         case .unsecured(let initiator, let isLocal):
             unsecuredCounter &+= 1
             let header = MessageHeader(
@@ -404,25 +410,30 @@ actor MessageLayer {
             } else {
                 return
             }
-            if unsecured[key] == nil {
+            var peer: UnsecuredPeer
+            if let known = unsecured[key] {
+                peer = known
+            } else {
                 guard parsed.isFromInitiator, parsed.opcode != SecureChannelOpcode.standaloneAcknowledgement.rawValue,
                     unsecured.count < Self.maximumUnsecuredExchanges
                 else { return }
-                unsecured[key] = UnsecuredPeer(address: datagram.address)
+                peer = UnsecuredPeer(address: datagram.address)
             }
-            isNew = unsecured[key]!.window.accept(header.counter, isLenient: true)
-            unsecured[key]!.lastHeard = .now
+            isNew = peer.window.accept(header.counter, isLenient: true)
+            peer.lastHeard = .now
+            unsecured[key] = peer
             message = parsed
         } else {
             key = .secure(header.sessionID)
-            guard let session = sessions[header.sessionID],
+            guard var session = sessions[header.sessionID],
                 let opened = session.open(payload, header: header, headerBytes: headerBytes)
             else { return }
-            isNew = sessions[header.sessionID]!.window.accept(header.counter)
-            sessions[header.sessionID]!.lastHeard = .now
-            sessions[header.sessionID]!.lastUsed = .now
+            isNew = session.window.accept(header.counter)
+            session.lastHeard = .now
+            session.lastUsed = .now
             // Only a new, authentic message can move the session to another address.
-            if isNew { sessions[header.sessionID]!.address = datagram.address }
+            if isNew { session.address = datagram.address }
+            sessions[header.sessionID] = session
             message = opened
         }
         await deliver(message, counter: header.counter, isNew: isNew, on: key)

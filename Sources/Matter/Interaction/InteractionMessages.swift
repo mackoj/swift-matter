@@ -48,6 +48,7 @@ public struct AttributePath: Hashable, Sendable {
     }
 }
 
+/// A command of one endpoint.
 public struct CommandPath: Hashable, Sendable {
     public var endpoint: EndpointID
     public var cluster: ClusterID

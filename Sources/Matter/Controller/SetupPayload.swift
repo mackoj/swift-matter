@@ -7,6 +7,7 @@ public struct SetupPayload: Hashable, Sendable {
         /// The 4 upper bits, all a manual code has room for.
         case short(UInt8)
 
+        /// Whether a device that advertises this discriminator can be the one of the code.
         public func matches(_ long: UInt16) -> Bool {
             switch self {
             case .long(let value): value == long

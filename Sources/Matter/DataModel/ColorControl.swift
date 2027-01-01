@@ -59,6 +59,7 @@ public enum ColorControl {
         }
     }
 
+    /// Which way a color moves, until it is stopped.
     public enum Movement: UInt8, TLVConvertible {
         case stop = 0
         case up = 1
@@ -71,6 +72,7 @@ public enum ColorControl {
         }
     }
 
+    /// Which way a step goes.
     public enum Direction: UInt8, TLVConvertible {
         case up = 1
         case down = 3

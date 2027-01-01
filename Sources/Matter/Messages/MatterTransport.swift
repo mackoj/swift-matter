@@ -12,6 +12,7 @@ public struct PeerAddress: Hashable, Sendable, CustomStringConvertible {
     public var description: String { host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)" }
 }
 
+/// One message on the network, and who sent it or receives it.
 public struct Datagram: Hashable, Sendable {
     public var bytes: [UInt8]
     /// The sender of a received datagram, or the destination of one to send.

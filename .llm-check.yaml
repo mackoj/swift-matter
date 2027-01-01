@@ -1,0 +1,6 @@
+excludes:
+  - Architecture
+  - Benchmarks
+  - Interop
+  - docs
+testSuffixes: [Tests]

@@ -1,4 +1,4 @@
-public import SPAKE2Plus
+import SPAKE2Plus
 
 /// What a device keeps to check a setup passcode without knowing it (section 3.10).
 public struct PasscodeVerifier: Hashable, Sendable {

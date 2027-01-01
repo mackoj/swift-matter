@@ -78,6 +78,22 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
                 == [.operational(compressedFabricID: controller.authority.fabric.compressedID, nodeID: 42)])
     }
 
+    @Test func aCommandTooLargeForAMessageIsRefused() async throws {
+        // Given
+        let home = Home()
+        _ = try await home.device()
+        let light = try await home.controller().commission(code: try code(), attestation: policy)
+
+        // When
+        let fields = TLVValue.fields([0: .bytes([UInt8](repeating: 0, count: 70_000))])
+
+        // Then
+        await #expect(throws: MatterError.protocolViolation("message too large")) {
+            try await light.invoke(CommandPath(endpoint: 1, cluster: OnOff.id, command: 0x00), fields: fields)
+        }
+        #expect(try await light.read(OnOff.onOff, endpoint: 1) == false)
+    }
+
     @Test func commissioningSurvivesLosses() async throws {
         let home = Home()
         _ = try await home.device()

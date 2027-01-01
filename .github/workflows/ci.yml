@@ -71,6 +71,8 @@ jobs:
         run: swift build --build-tests
       - name: Test
         run: swift test
+      - name: Architecture rules
+        run: swift test --package-path Architecture
       - name: Apple platforms
         # Builds the library for each platform the manifest declares, at its declared deployment target.
         run: |

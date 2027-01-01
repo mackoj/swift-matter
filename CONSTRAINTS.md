@@ -1,6 +1,6 @@
 # Constraints
 
-Last reviewed: 2026-12-31
+Last reviewed: 2027-01-01
 
 ## Floor
 
@@ -19,7 +19,17 @@ Run these before handing back a code change; each must pass.
 | Compilation | 0 errors, debug and release; warnings are errors | `swift build --build-tests` and `swift build -c release` |
 | Behaviour | 0 failing tests, on macOS and Linux | `swift test` |
 | Interoperability | 0 failures in both directions | `Interop/run.sh` when a change touches messages, sessions, certificates, clusters or discovery |
-| Formatting | 0 lint findings, with swift-format 6.3 | `swift-format lint --strict --parallel --recursive Sources Tests Package.swift Interop/Sources Interop/Package.swift` |
+| Formatting | 0 lint findings, with swift-format 6.3 | `swift-format lint --strict --parallel --recursive Sources Tests Package.swift Interop/Sources Interop/Package.swift Architecture/Tests Architecture/Package.swift` |
 | Public API | 0 breaking changes against the base branch, unless intended and called out in the pull request | `swift package diagnose-api-breaking-changes main` |
 | Workflows and YAML | 0 findings | `actionlint`, `zizmor .github/workflows` and `yamllint --strict .` |
-| Dependency budget | `Matter` imports only swift-crypto and swift-spake2plus; `MatterNIO` adds SwiftNIO and swift-mdns; no Foundation in `Sources/` | `! grep -rnE 'import Foundation' Sources` |
+| Architecture rules | 0 findings from the rules in `docs/architecture-rules.md`, and the rules document up to date | `swift test --package-path Architecture` (macOS) |
+| Dependency budget | `Matter` imports only swift-crypto and swift-spake2plus; `MatterNIO` adds SwiftNIO and swift-mdns; no Foundation in `Sources/` | the architecture rules, with `Budget.swift` |
+
+## Pure Swift
+
+- Every line of ours is Swift, in this package and in this account's own packages.
+- Other dependencies come from Apple or swiftlang only. They are trusted, whatever language they contain: swift-crypto carries BoringSSL, and SwiftNIO some C.
+- The operating system's own frameworks, such as CoreBluetooth or CoreNFC, are allowed in products that are only about them, never in `Matter`.
+- This leaves out the C++ SDK, and a WebRTC or OpenThread library from anyone else. What needs one is written here in Swift, or left to the app through a protocol.
+
+The architecture rules check the files, the packages and the imports.

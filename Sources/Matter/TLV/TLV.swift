@@ -28,6 +28,7 @@ public enum TLVValue: Hashable, Sendable {
     case list([TLVElement])
 }
 
+/// A value with its tag, in a structure or a list.
 public struct TLVElement: Hashable, Sendable {
     public var tag: TLVTag
     public var value: TLVValue
@@ -38,6 +39,7 @@ public struct TLVElement: Hashable, Sendable {
     }
 }
 
+/// Why bytes or a value can't be read.
 public enum TLVError: Error, Hashable, Sendable {
     case truncated
     /// A reserved element type, text that is not UTF-8, or a length no buffer can hold.
@@ -93,16 +95,19 @@ extension TLVValue {
         return value
     }
 
+    /// The Boolean it holds. Throws ``TLVError/unexpectedValue`` for any other value.
     public func boolean() throws(TLVError) -> Bool {
         guard case .bool(let value) = self else { throw .unexpectedValue }
         return value
     }
 
+    /// The string it holds. Throws ``TLVError/unexpectedValue`` for any other value.
     public func text() throws(TLVError) -> String {
         guard case .string(let value) = self else { throw .unexpectedValue }
         return value
     }
 
+    /// The bytes it holds. Throws ``TLVError/unexpectedValue`` for any other value.
     public func octets() throws(TLVError) -> [UInt8] {
         guard case .bytes(let value) = self else { throw .unexpectedValue }
         return value
