@@ -21,8 +21,23 @@ struct InteractionClient: Sendable {
         try await withExchange { exchange in
             try await layer.send(
                 exchange, .readRequest, ReadRequest(paths: paths, isFabricFiltered: isFabricFiltered).encoded)
-            return try await collectReports(exchange).reports
+            return try await collectReports(exchange).attributes
         }
+    }
+
+    func readEvents(_ paths: [EventPath], from firstEvent: UInt64) async throws -> [EventReport] {
+        try await withExchange { exchange in
+            let request = ReadRequest(paths: [], events: paths, firstEvent: firstEvent)
+            try await layer.send(exchange, .readRequest, request.encoded)
+            return try await collectReports(exchange).events
+        }
+    }
+
+    /// A whole report.
+    struct Report: Sendable {
+        var attributes: [AttributeReport] = []
+        var events: [EventReport] = []
+        var subscription: UInt32?
     }
 
     /// Reads the messages of a report, and acknowledges each.
@@ -30,14 +45,19 @@ struct InteractionClient: Sendable {
     /// - Parameter first: the first message, when it has been read already.
     func collectReports(
         _ exchange: Exchange, first: ReportData? = nil
-    ) async throws -> (reports: [AttributeReport], id: UInt32?) {
+    ) async throws -> Report {
+        var events: [EventReport] = []
         var items: [AttributeReportItem] = []
         var report: ReportData
         if let first { report = first } else { report = try await nextReport(exchange) }
         while true {
             items += report.items
+            events += report.events
             if !report.suppressesResponse { try await layer.sendStatus(.success, on: exchange) }
-            if !report.hasMore { return (ReportData.reports(from: items), report.subscription) }
+            if !report.hasMore {
+                return Report(
+                    attributes: ReportData.reports(from: items), events: events, subscription: report.subscription)
+            }
             report = try await nextReport(exchange)
         }
     }
@@ -93,18 +113,18 @@ struct InteractionClient: Sendable {
     /// Opens a subscription. `register` is called with its identifier as soon as it is known, before any update can
     /// arrive.
     func subscribe(
-        to paths: [AttributePath], minInterval: UInt16, maxInterval: UInt16,
+        to read: ReadRequest, minInterval: UInt16, maxInterval: UInt16,
         register: @Sendable (UInt32) async -> Void
-    ) async throws -> (reports: [AttributeReport], response: SubscribeResponse) {
+    ) async throws -> (report: Report, response: SubscribeResponse) {
         try await withExchange { exchange in
             let request = SubscribeRequest(
-                read: ReadRequest(paths: paths), keepsOthers: true, minInterval: minInterval, maxInterval: maxInterval)
+                read: read, keepsOthers: true, minInterval: minInterval, maxInterval: maxInterval)
             try await layer.send(exchange, .subscribeRequest, request.encoded)
-            let (reports, id) = try await collectReports(exchange)
-            if let id { await register(id) }
+            let report = try await collectReports(exchange)
+            if let id = report.subscription { await register(id) }
             let response = try SubscribeResponse(
                 await layer.expect(exchange, .subscribeResponse, timeout: timeout).payload)
-            return (reports, response)
+            return (report, response)
         }
     }
 }

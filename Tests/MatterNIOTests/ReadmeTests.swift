@@ -20,6 +20,10 @@ private func controlADevice(policy: AttestationPolicy) async throws {
     for try await isOn in light.values(of: OnOff.onOff, endpoint: 1) {
         print("the light is", isOn ? "on" : "off")
     }
+
+    for try await start in light.events(of: BasicInformation.StartUp.self, endpoint: 0) {
+        print("the light started, with version", start.softwareVersion)
+    }
 }
 
 private struct Lamp {
@@ -54,6 +58,17 @@ private enum Fan {
         static let cluster = Fan.id
         static let id: CommandID = 0x00
     }
+
+    struct Jammed: ClusterEvent {
+        static let cluster = Fan.id
+        static let id: EventID = 0x00
+        static let priority = EventPriority.critical
+        var speed: UInt8
+
+        init(speed: UInt8) { self.speed = speed }
+        var tlv: TLVValue { .fields([0: speed.tlv]) }
+        init(tlv: TLVValue) throws(TLVError) { speed = try tlv.field(0).unsigned() }
+    }
 }
 
 private struct NoStorage: MatterStorage {
@@ -78,11 +93,13 @@ private struct NoDiscovery: MatterDiscovery {
             try await context.set(Fan.speed, to: 10)
             return NoFields()
         }
+        cluster.add(Fan.Jammed.self)
         let fan = DeviceEndpoint(
             id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), cluster])
-        let configuration = DeviceConfiguration(
+        var configuration = DeviceConfiguration(
             vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Fan", serialNumber: "0001",
             uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+        configuration.savesEventLog = true
         let socket = try await UDPTransport()
         let device = try await MatterDevice(
             configuration: configuration, endpoints: [fan], attestation: MatterTestCredentials.deviceAttestation(),
@@ -106,6 +123,9 @@ private struct NoDiscovery: MatterDiscovery {
         await #expect(throws: MatterError.status(.constraintError, clusterCode: nil)) {
             try await node.write(Fan.speed, 11, endpoint: 1)
         }
+        try await device.send(Fan.Jammed(speed: 10), endpoint: 1)
+        var events = node.events(of: Fan.Jammed.self, endpoint: 1).makeAsyncIterator()
+        #expect(try await events.next()?.speed == 10)
         await controller.stop()
         await device.stop()
     }

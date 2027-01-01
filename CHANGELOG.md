@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0 (2027-01-01)
+
+Events, for devices and controllers.
+
+- A device declares its events with `ClusterServer.add(_:read:)` and tells of them with `MatterDevice.send(_:endpoint:)`.
+  It remembers the last 64, in memory unless `DeviceConfiguration.savesEventLog` is set.
+- Every device tells when it starts, stops, leaves a fabric, and when its access control list changes.
+- A controller reads events with `MatterNode.readEvents(_:from:)` and follows them with `MatterNode.events(of:endpoint:)`
+  or `updates(of:events:from:minInterval:maxInterval:)`.
+
+Fixed, in a device: an answer about an item added to a list says so. Without it, the SDK's clients could take a refusal
+for a success.
+
+Breaking: `NodeUpdate` has a new case, `events`, and `MatterNode.updates` has new parameters, with defaults.
+
 ## 0.1.1 (2027-01-01)
 
 The SDK's certification scripts now run against the device (`Interop/run.sh certification`), and its vectors for

@@ -60,6 +60,7 @@ extension EndpointID: TLVConvertible {}
 extension ClusterID: TLVConvertible {}
 extension AttributeID: TLVConvertible {}
 extension CommandID: TLVConvertible {}
+extension EventID: TLVConvertible {}
 extension DeviceTypeID: TLVConvertible {}
 extension NodeID: TLVConvertible {}
 extension FabricID: TLVConvertible {}
@@ -121,6 +122,13 @@ extension ClusterCommand {
 
 extension ClusterCommand where Response == NoFields {
     public static var responseID: CommandID? { nil }
+}
+
+/// An event of a cluster, with its fields.
+public protocol ClusterEvent: TLVConvertible {
+    static var cluster: ClusterID { get }
+    static var id: EventID { get }
+    static var priority: EventPriority { get }
 }
 
 /// The fields of a command that has none, and the response of one that only reports success.

@@ -51,7 +51,9 @@ extension MatterDevice {
             let request = try ReadRequest(message.payload)
             guard request.isValid else { throw InteractionStatus.invalidAction }
             let items = reportItems(for: request, peer: session.peer)
-            try await report(ReportData.chunks(of: items, subscription: nil), on: exchange, isRead: true)
+            let events = eventReports(for: request, peer: session.peer)
+            try await report(
+                ReportData.chunks(of: items, events: events, subscription: nil), on: exchange, isRead: true)
         case .subscribeRequest:
             try await subscribe(SubscribeRequest(message.payload), on: exchange, session: session)
         case .writeRequest:
@@ -177,6 +179,40 @@ extension MatterDevice {
             })
     }
 
+    /// The refusals for the paths that lead nowhere, then the events from the request's first, in their order.
+    private func eventReports(for request: ReadRequest, peer: SessionPeer) -> [EventReport] {
+        let refusals = request.events.compactMap { path in
+            eventProblem(path, peer: peer).map { EventReport(path: path, failure: $0) }
+        }
+        return refusals + newEvents(for: request, peer: peer, from: request.firstEvent)
+    }
+
+    private func newEvents(for request: ReadRequest, peer: SessionPeer, from first: UInt64) -> [EventReport] {
+        guard !request.events.isEmpty else { return [] }
+        return eventLog.entries.filter { entry in
+            entry.record.number >= first && request.events.contains { $0.covers(entry.record.path) }
+                && canRead(entry, peer: peer)
+        }.map { EventReport($0.record) }
+    }
+
+    /// Another fabric's events stay hidden, whether the peer asks for a fabric filter or not (section 8.5.2).
+    func canRead(_ entry: EventLog.Entry, peer: SessionPeer) -> Bool {
+        guard let server = server(at: entry.record.path), let endpoint = entry.record.path.endpoint,
+            let cluster = entry.record.path.cluster, entry.fabric == nil || entry.fabric == fabric(of: peer)
+        else { return false }
+        return isAllowed(server.readPrivilege, peer: peer, cluster: cluster, endpoint: endpoint)
+    }
+
+    /// Why a path without wildcards leads nowhere.
+    private func eventProblem(_ path: EventPath, peer: SessionPeer) -> InteractionStatus? {
+        guard let endpoint = path.endpoint, let clusterID = path.cluster, let event = path.event else { return nil }
+        guard endpoints[endpoint] != nil else { return .unsupportedEndpoint }
+        guard let cluster = cluster(clusterID, on: endpoint) else { return .unsupportedCluster }
+        guard let server = cluster.events[event] else { return .unsupportedEvent }
+        return isAllowed(server.readPrivilege, peer: peer, cluster: clusterID, endpoint: endpoint)
+            ? nil : .unsupportedAccess
+    }
+
     /// Sends a report, waiting for the peer to take each message.
     private func report(_ chunks: [ReportData], on exchange: Exchange, isRead: Bool) async throws {
         for var chunk in chunks {
@@ -208,11 +244,11 @@ extension MatterDevice {
                         checked[item.path] = .some(writeProblem(item, peer: session.peer))
                     }
                     if let problem = checked[item.path] ?? nil { throw problem }
-                    try apply(item, fabric: fabric(of: session.peer))
+                    try apply(item, peer: session.peer)
                 } catch {
                     status = StatusCode(for: error)
                 }
-                statuses.append(WriteResponse.AttributeStatus(path: item.path, status: status))
+                statuses.append(WriteResponse.AttributeStatus(path: item.path, appends: item.appends, status: status))
             }
             try await save()
             if !request.suppressesResponse {
@@ -243,11 +279,12 @@ extension MatterDevice {
         return nil
     }
 
-    private func apply(_ item: WriteRequest.Item, fabric: FabricIndex?) throws {
+    private func apply(_ item: WriteRequest.Item, peer: SessionPeer) throws {
         guard let server = server(at: item.path) else { throw InteractionStatus.unsupportedAttribute }
         let old = values[item.path] ?? .null
         var new = item.value
-        if server.sensitiveFields != nil, let fabric {
+        var accessChange: (from: [TLVValue], to: [TLVValue])?
+        if server.sensitiveFields != nil, let fabric = fabric(of: peer) {
             // A fabric changes its own items only.
             guard case .array(let all) = old else { throw InteractionStatus.failure }
             let others = all.filter { $0[0xfe] != fabric.tlv }
@@ -261,6 +298,7 @@ extension MatterDevice {
             let mine = (item.appends ? own : []) + stamped
             try server.validate(.array(mine))
             new = .array(others + mine)
+            if item.path == Self.accessControlPath { accessChange = (item.appends ? [] : own, stamped) }
         } else if item.appends {
             guard case .array(let all) = old else { throw InteractionStatus.invalidDataType }
             new = .array(all + [item.value])
@@ -269,6 +307,7 @@ extension MatterDevice {
             try server.validate(new)
         }
         setValue(new, at: item.path)
+        if let accessChange { recordAccessChange(from: accessChange.from, to: accessChange.to, by: peer) }
         if item.path.cluster == Identify.id, item.path.attribute == Identify.identifyTime.id,
             let endpoint = item.path.endpoint
         {
@@ -321,7 +360,7 @@ extension MatterDevice {
         everything.knownVersions = [:]
         guard request.read.isValid,
             reportItems(for: everything, peer: session.peer).contains(where: { (try? $0.result.get()) != nil })
-                || request.events.contains(where: { hasCluster($0, peer: session.peer) })
+                || request.read.events.contains(where: { mayHaveEvents($0, peer: session.peer) })
         else { throw InteractionStatus.invalidAction }
         if !request.keepsOthers {
             for (id, other) in subscriptions where other.peer == session.peer { cancelSubscription(id) }
@@ -334,10 +373,13 @@ extension MatterDevice {
         // It records changes from now on, and reports them once the first report is through.
         subscriptions[id] = Subscription(
             session: session.localID, peer: session.peer, request: request.read,
-            minInterval: .seconds(Int(request.minInterval)), maxInterval: .seconds(Int(request.maxInterval)))
+            minInterval: .seconds(Int(request.minInterval)), maxInterval: .seconds(Int(request.maxInterval)),
+            nextEvent: eventLog.nextNumber)
         do {
             let items = reportItems(for: request.read, peer: session.peer)
-            try await report(ReportData.chunks(of: items, subscription: id), on: exchange, isRead: false)
+            let events = eventReports(for: request.read, peer: session.peer)
+            try await report(
+                ReportData.chunks(of: items, events: events, subscription: id), on: exchange, isRead: false)
             try await layer.send(
                 exchange, .subscribeResponse, SubscribeResponse(id: id, maxInterval: request.maxInterval).encoded)
         } catch {
@@ -349,17 +391,17 @@ extension MatterDevice {
         scheduleReport(id)
     }
 
-    /// Whether a cluster that the peer may see could have the events of a path. The library has none to report, so a path
-    /// that names one leads nowhere.
-    private func hasCluster(_ path: EventPath, peer: SessionPeer) -> Bool {
-        path.event == nil
-            && endpoints.values.contains { endpoint in
-                (path.endpoint ?? endpoint.id) == endpoint.id
-                    && endpoint.clusters.contains {
-                        (path.cluster ?? $0.id) == $0.id
-                            && isAllowed(.view, peer: peer, cluster: $0.id, endpoint: endpoint.id)
-                    }
-            }
+    /// Whether the peer may read the event a path names, or, as the SDK has it, see a cluster when it names none.
+    private func mayHaveEvents(_ path: EventPath, peer: SessionPeer) -> Bool {
+        endpoints.values.contains { endpoint in
+            (path.endpoint ?? endpoint.id) == endpoint.id
+                && endpoint.clusters.contains { cluster in
+                    guard (path.cluster ?? cluster.id) == cluster.id,
+                        let privilege = path.event.map({ cluster.events[$0]?.readPrivilege }) ?? .view
+                    else { return false }
+                    return isAllowed(privilege, peer: peer, cluster: cluster.id, endpoint: endpoint.id)
+                }
+        }
     }
 
     private func cancelSubscription(_ id: UInt32) {
@@ -371,7 +413,8 @@ extension MatterDevice {
         guard let subscription = subscriptions[id], subscription.isActive, !subscription.isReporting else { return }
         subscription.timer?.cancel()
         // The margin leaves time for retransmissions.
-        let interval = subscription.changed.isEmpty ? subscription.maxInterval * 3 / 4 : subscription.minInterval
+        let hasNews = !subscription.changed.isEmpty || subscription.isUrgent
+        let interval = hasNews ? subscription.minInterval : subscription.maxInterval * 3 / 4
         let elapsed = .now - subscription.lastReport
         subscriptions[id]?.timer = Task { [weak self] in
             // Even at once, changes made together go in one report.
@@ -384,13 +427,17 @@ extension MatterDevice {
         guard let subscription = subscriptions[id], !subscription.isReporting else { return }
         guard await layer.isOpen(subscription.session) else { return cancelSubscription(id) }
         // Read again: another change may have arrived.
-        guard let changed = subscriptions[id]?.changed else { return }
+        guard let changed = subscriptions[id]?.changed, let firstEvent = subscriptions[id]?.nextEvent else { return }
         subscriptions[id]?.changed = []
+        subscriptions[id]?.nextEvent = eventLog.nextNumber
+        subscriptions[id]?.isUrgent = false
         subscriptions[id]?.isReporting = true
         let items = reportItems(for: subscription.request, peer: subscription.peer, changed: changed)
+        let events = newEvents(for: subscription.request, peer: subscription.peer, from: firstEvent)
         let exchange = await layer.open(on: .secure(subscription.session))
         do {
-            try await report(ReportData.chunks(of: items, subscription: id), on: exchange, isRead: false)
+            try await report(
+                ReportData.chunks(of: items, events: events, subscription: id), on: exchange, isRead: false)
             await layer.close(exchange)
             subscriptions[id]?.isReporting = false
             subscriptions[id]?.lastReport = .now
@@ -399,6 +446,42 @@ extension MatterDevice {
             // The subscriber is gone, or no longer knows the subscription.
             await layer.close(exchange)
             cancelSubscription(id)
+        }
+    }
+
+    /// Reports an event to those who follow it, when nothing may come after it on their sessions. It waits for a second at
+    /// most.
+    func reportLast<Event: ClusterEvent>(
+        _ event: Event.Type, to isConcerned: (SessionPeer) -> Bool
+    ) async {
+        let path = EventPath(Event.self, endpoint: 0)
+        let followers = subscriptions.filter { _, subscription in
+            subscription.isActive && isConcerned(subscription.peer)
+                && subscription.request.events.contains { $0.covers(path) }
+        }.keys
+        guard !followers.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                await withTaskGroup(of: Void.self) { group in
+                    for id in followers { group.addTask { await self.reportEverything(id) } }
+                }
+            }
+            group.addTask { try? await Task.sleep(for: .seconds(1)) }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+
+    /// Reports until there is nothing left, after any report under way.
+    private func reportEverything(_ id: UInt32) async {
+        while let subscription = subscriptions[id], !Task.isCancelled,
+            subscription.isReporting || subscription.nextEvent < eventLog.nextNumber
+        {
+            if subscription.isReporting {
+                try? await Task.sleep(for: .milliseconds(10))
+            } else {
+                await reportChanges(id)
+            }
         }
     }
 }

@@ -105,7 +105,9 @@ extension MatterDevice {
         for path in [AttributePath(OnOff.onOff, endpoint: 2), AttributePath(endpoint: 1, attribute: 0)] {
             #expect(
                 await status {
-                    _ = try await client.subscribe(to: [path], minInterval: 0, maxInterval: 60) { _ in }
+                    _ = try await client.subscribe(to: ReadRequest(paths: [path]), minInterval: 0, maxInterval: 60) {
+                        _ in
+                    }
                 } == .invalidAction)
         }
     }
@@ -288,7 +290,7 @@ extension MatterDevice {
         #expect(await device.failSafe == nil)
     }
 
-    /// TC_IDM_4_3: the device has no events to report, but takes the subscription.
+    /// TC_IDM_4_3: a subscription may have events only, even to a cluster that had none yet.
     @Test(arguments: [
         (TLVValue.list([]), true), (.list([TLVElement(tag: .context(2), value: .uint(0x0028))]), true),
         (.list([TLVElement(tag: .context(2), value: .uint(0x7000))]), false),
@@ -329,5 +331,28 @@ extension MatterDevice {
 
         // Then
         #expect(await restarted.fabrics.map(\.index) == [2])
+    }
+
+    /// TC_ACL_2_6: the SDK's clients take the answers about one list together, and know them by the list index.
+    @Test func anAnswerAboutAnItemOfAListSaysSo() async throws {
+        // Given
+        let home = Home()
+        _ = try await home.device()
+        let client = try await administrator(home)
+        let exchange = await client.layer.open(on: .secure(client.session))
+        let list = AttributePath(Self.accessControlList, endpoint: 0)
+        let administrators = try await client.read([list])[0].value(as: [TLVValue].self)
+
+        // When
+        let request = WriteRequest(items: [
+            .init(path: list, value: .array(administrators)), .init(path: list, appends: true, value: .fields([:])),
+        ])
+        try await client.layer.send(exchange, .writeRequest, request.encoded)
+
+        // Then
+        let response = try await client.layer.expect(exchange, .writeResponse, timeout: .seconds(5)).payload
+        let statuses = try TLVValue(decoding: response).field(0).elements()
+        #expect(try statuses.map { try $0.field(0)[5] } == [nil, .null])
+        #expect(try statuses.map { try $0.field(1)[0] } == [.uint(0), .uint(0x87)])
     }
 }

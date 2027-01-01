@@ -153,26 +153,52 @@ extension StatusCode: Error {}
 
 struct ReadRequest: Hashable, Sendable {
     var paths: [AttributePath]
+    var events: [EventPath] = []
+    /// Earlier events are left out.
+    var firstEvent: UInt64 = 0
     var isFabricFiltered = true
     /// Clusters whose data the reader already has, at these versions.
     var knownVersions: [AttributePath: UInt32] = [:]
 
-    /// Clusters have only the global attributes in common: no other can be asked of every one (section 8.2.1.6).
+    /// Clusters have only the global attributes in common, and no event: no other can be asked of every one
+    /// (section 8.2.1.6).
     var isValid: Bool {
         paths.allSatisfy { $0.cluster != nil || $0.attribute.map(ClusterServer.isGlobal) ?? true }
+            && events.allSatisfy { $0.cluster != nil || $0.event == nil }
     }
 
-    var encoded: [UInt8] { message([0: .array(paths.map { $0.tlv() }), 3: .bool(isFabricFiltered)]) }
+    var encoded: [UInt8] {
+        message([
+            0: paths.isEmpty ? nil : .array(paths.map { $0.tlv() }), 1: eventsTLV, 2: eventFilterTLV,
+            3: .bool(isFabricFiltered),
+        ])
+    }
 
-    init(paths: [AttributePath], isFabricFiltered: Bool = true) {
+    fileprivate var eventsTLV: TLVValue? { events.isEmpty ? nil : .array(events.map(\.tlv)) }
+    fileprivate var eventFilterTLV: TLVValue? {
+        events.isEmpty || firstEvent == 0 ? nil : .array([.fields([1: firstEvent.tlv])])
+    }
+
+    init(
+        paths: [AttributePath], events: [EventPath] = [], firstEvent: UInt64 = 0, isFabricFiltered: Bool = true
+    ) {
         self.paths = paths
+        self.events = events
+        self.firstEvent = firstEvent
         self.isFabricFiltered = isFabricFiltered
     }
 
     /// Reads the fields a read and a subscription share, under their own tags.
-    fileprivate init(_ tlv: TLVValue, paths pathsTag: UInt8, filtered: UInt8, versions: UInt8) throws(TLVError) {
+    fileprivate init(
+        _ tlv: TLVValue, paths pathsTag: UInt8, events eventsTag: UInt8, filters: UInt8, filtered: UInt8,
+        versions: UInt8
+    ) throws(TLVError) {
         self.init(paths: [], isFabricFiltered: try tlv.field(filtered).boolean())
         for path in try tlv[pathsTag]?.elements() ?? [] { paths.append(try AttributePath(tlv: path)) }
+        for path in try tlv[eventsTag]?.elements() ?? [] { events.append(try EventPath(tlv: path)) }
+        for filter in try tlv[filters]?.elements() ?? [] {
+            firstEvent = max(firstEvent, try filter.field(1).unsigned())
+        }
         for filter in try tlv[versions]?.elements() ?? [] {
             let path = try filter.field(0)
             let cluster = AttributePath(
@@ -182,27 +208,12 @@ struct ReadRequest: Hashable, Sendable {
     }
 
     init(_ bytes: [UInt8]) throws(TLVError) {
-        try self.init(TLVValue(decoding: bytes), paths: 0, filtered: 3, versions: 4)
-    }
-}
-
-/// Names events. A part left out stands for every one.
-struct EventPath: Hashable, Sendable {
-    var endpoint: EndpointID?
-    var cluster: ClusterID?
-    var event: UInt32?
-
-    init(tlv: TLVValue) throws(TLVError) {
-        if let value = tlv[1] { endpoint = try EndpointID(tlv: value) }
-        if let value = tlv[2] { cluster = try ClusterID(tlv: value) }
-        if let value = tlv[3] { event = try value.unsigned() }
+        try self.init(TLVValue(decoding: bytes), paths: 0, events: 1, filters: 2, filtered: 3, versions: 4)
     }
 }
 
 struct SubscribeRequest: Hashable, Sendable {
     var read: ReadRequest
-    /// Only a device reads them.
-    var events: [EventPath] = []
     var keepsOthers: Bool
     /// Seconds.
     var minInterval: UInt16
@@ -210,8 +221,9 @@ struct SubscribeRequest: Hashable, Sendable {
 
     var encoded: [UInt8] {
         message([
-            0: .bool(keepsOthers), 1: minInterval.tlv, 2: maxInterval.tlv, 3: .array(read.paths.map { $0.tlv() }),
-            7: .bool(read.isFabricFiltered),
+            0: .bool(keepsOthers), 1: minInterval.tlv, 2: maxInterval.tlv,
+            3: read.paths.isEmpty ? nil : .array(read.paths.map { $0.tlv() }), 4: read.eventsTLV,
+            5: read.eventFilterTLV, 7: .bool(read.isFabricFiltered),
         ])
     }
 
@@ -225,9 +237,9 @@ struct SubscribeRequest: Hashable, Sendable {
     init(_ bytes: [UInt8]) throws(TLVError) {
         let tlv = try TLVValue(decoding: bytes)
         self.init(
-            read: try ReadRequest(tlv, paths: 3, filtered: 7, versions: 8), keepsOthers: try tlv.field(0).boolean(),
-            minInterval: try tlv.field(1).unsigned(), maxInterval: try tlv.field(2).unsigned())
-        for path in try tlv[4]?.elements() ?? [] { events.append(try EventPath(tlv: path)) }
+            read: try ReadRequest(tlv, paths: 3, events: 4, filters: 5, filtered: 7, versions: 8),
+            keepsOthers: try tlv.field(0).boolean(), minInterval: try tlv.field(1).unsigned(),
+            maxInterval: try tlv.field(2).unsigned())
     }
 }
 
@@ -251,12 +263,14 @@ struct SubscribeResponse: Hashable, Sendable {
 struct ReportData: Hashable, Sendable {
     var subscription: UInt32?
     var items: [AttributeReportItem]
+    var events: [EventReport] = []
     var hasMore = false
     var suppressesResponse = false
 
     var encoded: [UInt8] {
         message([
-            0: subscription?.tlv, 1: items.isEmpty ? nil : .array(items.map(\.tlv)), 3: hasMore ? .bool(true) : nil,
+            0: subscription?.tlv, 1: items.isEmpty ? nil : .array(items.map(\.tlv)),
+            2: events.isEmpty ? nil : .array(events.map(\.tlv)), 3: hasMore ? .bool(true) : nil,
             4: suppressesResponse ? .bool(true) : nil,
         ])
     }
@@ -270,6 +284,12 @@ struct ReportData: Hashable, Sendable {
         let tlv = try TLVValue(decoding: bytes)
         self.init(subscription: try tlv[0]?.unsigned(), items: [])
         for item in try tlv[1]?.elements() ?? [] { items.append(try AttributeReportItem(tlv: item)) }
+        var time: EventTime?
+        for item in try tlv[2]?.elements() ?? [] {
+            let event = try EventReport(tlv: item, after: time)
+            if case .success(let record) = event.result { time = record.time }
+            events.append(event)
+        }
         hasMore = try tlv[3]?.boolean() ?? false
         suppressesResponse = try tlv[4]?.boolean() ?? false
     }
@@ -278,18 +298,23 @@ struct ReportData: Hashable, Sendable {
     /// the headers, the tag and the report's own fields take the rest.
     static let budget = 1100
 
-    /// Shares items out between messages, splitting a list that doesn't fit in one.
-    static func chunks(of items: [AttributeReportItem], subscription: UInt32?) -> [ReportData] {
+    /// Shares items and events out between messages, splitting a list that doesn't fit in one.
+    static func chunks(
+        of items: [AttributeReportItem], events: [EventReport] = [], subscription: UInt32?
+    ) -> [ReportData] {
         var chunks = [ReportData(subscription: subscription, items: [])]
         var used = 0
-        func add(_ item: AttributeReportItem, _ size: Int) {
-            if used + size > budget, !chunks[chunks.count - 1].items.isEmpty {
+        func makeRoom(for size: Int) {
+            if used + size > budget, used > 0 {
                 chunks[chunks.count - 1].hasMore = true
                 chunks.append(ReportData(subscription: subscription, items: []))
                 used = 0
             }
-            chunks[chunks.count - 1].items.append(item)
             used += size
+        }
+        func add(_ item: AttributeReportItem, _ size: Int) {
+            makeRoom(for: size)
+            chunks[chunks.count - 1].items.append(item)
         }
         for item in items {
             let size = item.tlv.encoded().count
@@ -305,6 +330,10 @@ struct ReportData: Hashable, Sendable {
             } else {
                 add(item, size)
             }
+        }
+        for event in events {
+            makeRoom(for: event.tlv.encoded().count)
+            chunks[chunks.count - 1].events.append(event)
         }
         return chunks
     }
@@ -372,11 +401,13 @@ struct WriteResponse: Hashable, Sendable {
 
     struct AttributeStatus: Hashable, Sendable {
         var path: AttributePath
+        /// It is about one item, added to a list.
+        var appends = false
         var status: StatusCode
     }
 
     var encoded: [UInt8] {
-        message([0: .array(statuses.map { .fields([0: $0.path.tlv(), 1: $0.status.tlv]) })])
+        message([0: .array(statuses.map { .fields([0: $0.path.tlv(appends: $0.appends), 1: $0.status.tlv]) })])
     }
 
     init(statuses: [AttributeStatus]) { self.statuses = statuses }
@@ -384,9 +415,11 @@ struct WriteResponse: Hashable, Sendable {
     init(_ bytes: [UInt8]) throws(TLVError) {
         statuses = []
         for item in try TLVValue(decoding: bytes).field(0).elements() {
+            let path = try item.field(0)
             statuses.append(
                 AttributeStatus(
-                    path: try AttributePath(tlv: item.field(0)), status: try StatusCode(tlv: item.field(1))))
+                    path: try AttributePath(tlv: path), appends: path[5] == .null,
+                    status: try StatusCode(tlv: item.field(1))))
         }
     }
 }

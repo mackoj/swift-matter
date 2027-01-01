@@ -66,6 +66,7 @@ extension MatterDevice {
         cluster.add(0x0002, .uint(UInt64(AccessControlEntry.maximumSubjects)))
         cluster.add(0x0003, .uint(UInt64(AccessControlEntry.maximumTargets)))
         cluster.add(0x0004, .uint(UInt64(AccessControlEntry.maximumEntriesPerFabric)))
+        cluster.add(0x0000, priority: .info, read: .administer)
         return cluster
     }
 
@@ -91,6 +92,9 @@ extension MatterDevice {
         cluster.add(0x0013, .fields([0: .uint(3), 1: .uint(3)]))
         cluster.add(0x0015, .uint(0x0104_0000))
         cluster.add(0x0016, .uint(1))
+        cluster.add(BasicInformation.StartUp.self)
+        cluster.add(BasicInformation.ShutDown.self)
+        cluster.add(BasicInformation.Leave.self)
         return cluster
     }
 
@@ -140,10 +144,10 @@ extension MatterDevice {
             UInt64((ContinuousClock.now - device.startTime).components.seconds).tlv
         }
         cluster.add(0x0008, .bool(false))
+        cluster.add(0x0003, priority: .critical)
         cluster.on(0x00, privilege: .manage) { _, _ in throw InteractionStatus.constraintError }
         cluster.on(0x01, response: 0x02, privilege: .operate) { _, context in
-            let (seconds, attoseconds) = (ContinuousClock.now - context.device.startTime).components
-            return .fields([0: .uint(UInt64(seconds) * 1000 + UInt64(attoseconds / 1_000_000_000_000_000)), 1: .null])
+            .fields([0: await context.device.uptimeMilliseconds.tlv, 1: .null])
         }
         return cluster
     }
@@ -282,6 +286,30 @@ extension MatterDevice {
         }
     }
 
+    private enum AccessChange: UInt8 {
+        case changed = 0
+        case added = 1
+        case removed = 2
+    }
+
+    /// Records the AccessControlEntryChanged events of a write, entry by entry as the SDK does (section 9.10.9.1).
+    func recordAccessChange(from old: [TLVValue], to new: [TLVValue], by peer: SessionPeer) {
+        for (index, entry) in new.enumerated() {
+            recordAccessChange(index < old.count ? .changed : .added, entry, by: peer)
+        }
+        for entry in old.dropFirst(new.count).reversed() { recordAccessChange(.removed, entry, by: peer) }
+    }
+
+    private func recordAccessChange(_ change: AccessChange, _ entry: TLVValue, by peer: SessionPeer) {
+        guard let index = entry[0xfe] else { return }
+        // Who made it: a node, or the newcomer that holds the passcode, whose identifier is 0.
+        let (node, passcode): (TLVValue, TLVValue) =
+            if case .node(let node, _, _) = peer { (node.tlv, .null) } else { (.null, .uint(0)) }
+        record(
+            .fields([1: node, 2: passcode, 3: change.rawValue.tlv, 4: entry, 0xfe: index]),
+            at: EventPath(endpoint: 0, cluster: 0x001f, event: 0x0000), fabric: try? FabricIndex(tlv: index))
+    }
+
     private func setBreadcrumb(_ value: TLVValue) {
         setValue(value, at: AttributePath(endpoint: 0, cluster: 0x0030, attribute: 0x0000))
     }
@@ -342,6 +370,7 @@ extension MatterDevice {
         let added = Set(fabrics.map(\.index)).subtracting(failSafe.fabrics.map(\.index))
         fabrics = failSafe.fabrics
         groupKeySets = failSafe.groupKeySets
+        for index in added { eventLog.forget(index) }
         setValue(failSafe.accessControl, at: Self.accessControlPath)
         setBreadcrumb(.uint(0))
         markFabricsChanged()
@@ -477,14 +506,15 @@ extension MatterDevice {
         guard !fabrics.contains(where: { $0.root.publicKey == root.publicKey && $0.fabricID == fabric.fabricID }) else {
             return Self.response(.fabricConflict)
         }
+        let peer = await layer.session(context.session)?.peer ?? .commissioning
         fabrics.append(fabric)
         lastFabricIndex = index.rawValue
         self.failSafe?.isUsed = true
         self.failSafe?.fabric = index
         guard case .array(let entries)? = values[Self.accessControlPath] else { throw InteractionStatus.failure }
-        setValue(
-            .array(entries + [AccessControlEntry.administrator(administrator, fabric: index).tlv]),
-            at: Self.accessControlPath)
+        let entry = AccessControlEntry.administrator(administrator, fabric: index).tlv
+        setValue(.array(entries + [entry]), at: Self.accessControlPath)
+        recordAccessChange(.added, entry, by: peer)
         groupKeySets[index] = [0: .fields([0: .uint(0), 1: .uint(0), 2: .bytes(epochKey), 3: .uint(0)])]
         markFabricsChanged()
         try await advertise()
@@ -567,6 +597,9 @@ extension MatterDevice {
             guard case .array(let items) = list else { return list }
             return .array(items.filter { $0[0xfe] != index.tlv })
         }
+        record(BasicInformation.Leave(fabric: index))
+        await reportLast(BasicInformation.Leave.self) { if case .node(_, index, _) = $0 { true } else { false } }
+        eventLog.forget(index)
         fabrics.removeAll { $0.index == index }
         groupKeySets[index] = nil
         for path in [Self.accessControlPath, AttributePath(endpoint: 0, cluster: 0x003f, attribute: 0x0000)] {

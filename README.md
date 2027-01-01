@@ -36,6 +36,11 @@ let isOn = try await light.read(OnOff.onOff, endpoint: 1)
 for try await isOn in light.values(of: OnOff.onOff, endpoint: 1) {
     print("the light is", isOn ? "on" : "off")
 }
+
+// What the device remembers, then what happens next.
+for try await start in light.events(of: BasicInformation.StartUp.self, endpoint: 0) {
+    print("the light started, with version", start.softwareVersion)
+}
 ```
 
 The `attestation` policy says how a device must prove that it is genuine. `AttestationPolicy(trustedAuthorities:declarationSigners:)`
@@ -91,6 +96,17 @@ enum Fan {
         static let cluster = Fan.id
         static let id: CommandID = 0x00
     }
+
+    struct Jammed: ClusterEvent {
+        static let cluster = Fan.id
+        static let id: EventID = 0x00
+        static let priority = EventPriority.critical
+        var speed: UInt8
+
+        init(speed: UInt8) { self.speed = speed }
+        var tlv: TLVValue { .fields([0: speed.tlv]) }
+        init(tlv: TLVValue) throws(TLVError) { speed = try tlv.field(0).unsigned() }
+    }
 }
 
 var cluster = ClusterServer(id: Fan.id, revision: 1)
@@ -99,18 +115,23 @@ cluster.on(Fan.Boost.self) { _, context in
     try await context.set(Fan.speed, to: 10)
     return NoFields()
 }
+cluster.add(Fan.Jammed.self)
 let fan = DeviceEndpoint(
     id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), cluster])
 ```
 
-A controller uses `Fan.speed` and `Fan.Boost` like the built-in ones.
+A controller uses `Fan.speed`, `Fan.Boost` and `Fan.Jammed` like the built-in ones. The device tells of an event with
+`try await device.send(Fan.Jammed(speed: 10), endpoint: 1)`.
+
+A device remembers its last 64 events, the most important ones longest. They are lost when it restarts, unless you set
+`configuration.savesEventLog = true`: each event is then a call to `storage.save`, which wears flash memory out.
 
 ## What is not there
 
 | | |
 |---|---|
 | Bringing a device onto the network | No Bluetooth, Wi-Fi or Thread setup: a device must be on the network already, or be shared by another controller. |
-| Events, group messages, TCP, over-the-air updates, bridges | No. |
+| Group messages, TCP, over-the-air updates, bridges | No. |
 | Session resumption | No: a full handshake each time, which the specification allows. |
 | Battery devices that sleep for long (ICD) | No. |
 | Certificate dates | Checked against each other, not against today: the library reads no clock. |
@@ -131,7 +152,7 @@ Two parts of Matter are standards of their own, in packages of their own:
 ## Installation
 
 ```swift
-.package(url: "https://github.com/mackoj/swift-matter", from: "0.1.1")
+.package(url: "https://github.com/mackoj/swift-matter", from: "0.2.0")
 ```
 
 Swift 6.2 or later; macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, Linux.

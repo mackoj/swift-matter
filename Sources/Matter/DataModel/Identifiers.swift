@@ -96,6 +96,11 @@ public struct CommandID: MatterIdentifier {
     public init(rawValue: UInt32) { self.rawValue = rawValue }
 }
 
+public struct EventID: MatterIdentifier {
+    public var rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+}
+
 public struct DeviceTypeID: MatterIdentifier {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }

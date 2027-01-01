@@ -11,6 +11,7 @@ The terms of the Matter specification, as this package uses them.
 - **Endpoint**: one function of a device. Endpoint 0 describes the device itself.
 - **Cluster**: a set of attributes and commands with a meaning, such as On/Off.
 - **Attribute**: a value of a cluster. **Command**: an action of a cluster.
+  **Event**: something that happened in a cluster, which the device remembers for a while.
 - **Interaction**: a read, a write, an invoke or a subscription.
 - **Session**: an encrypted channel between two nodes, opened with a passcode (PASE) or certificates (CASE).
 - **Exchange**: a request and its answers within a session.

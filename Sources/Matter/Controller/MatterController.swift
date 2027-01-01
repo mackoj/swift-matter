@@ -15,7 +15,7 @@ public actor MatterController {
     private struct Subscription {
         /// The call to ``follow`` that opened it.
         var follower: Int
-        var feed: AsyncStream<[AttributeReport]>.Continuation
+        var feed: AsyncStream<InteractionClient.Report>.Continuation
     }
 
     public nonisolated let authority: FabricAuthority
@@ -27,6 +27,9 @@ public actor MatterController {
     private var subscriptions: [SubscriptionKey: Subscription] = [:]
     private var nextFollower = 0
     private(set) var isStopped = false
+
+    /// How late a report may be before the node is taken for lost.
+    var reportMargin = Duration.seconds(10)
 
     /// How long to look for a node on the network.
     static let searchTimeout = Duration.seconds(45)
@@ -145,8 +148,8 @@ public actor MatterController {
             return
         }
         let client = InteractionClient(layer: layer, session: session.localID)
-        if let reports = try? await client.collectReports(exchange, first: first).reports {
-            subscription.feed.yield(reports)
+        if let report = try? await client.collectReports(exchange, first: first) {
+            subscription.feed.yield(report)
         }
     }
 
@@ -156,35 +159,46 @@ public actor MatterController {
 
     /// Keeps a subscription alive, opening another each time it is lost.
     func follow(
-        _ paths: [AttributePath], of node: NodeID, minInterval: UInt16, maxInterval: UInt16,
+        _ read: ReadRequest, of node: NodeID, minInterval: UInt16, maxInterval: UInt16,
         _ output: AsyncStream<NodeUpdate>.Continuation
     ) async {
         nextFollower += 1
         let follower = nextFollower
         var delay = Duration.seconds(1)
+        var read = read
+        func forward(_ report: InteractionClient.Report) {
+            if !report.attributes.isEmpty { output.yield(.reports(report.attributes)) }
+            if !report.events.isEmpty { output.yield(.events(report.events)) }
+            // After a reconnection, the node starts with the events that were missed.
+            for case .success(let record) in report.events.map(\.result) {
+                read.firstEvent = max(read.firstEvent, record.number &+ 1)
+            }
+        }
         while !Task.isCancelled, !isStopped {
             var session: UInt16?
-            let (updates, feed) = AsyncStream.makeStream(of: [AttributeReport].self)
+            let (updates, feed) = AsyncStream.makeStream(of: InteractionClient.Report.self)
             do {
                 let current = try await connect(to: node)
                 session = current
-                let (reports, response) = try await InteractionClient(layer: layer, session: current).subscribe(
-                    to: paths, minInterval: minInterval, maxInterval: maxInterval,
+                let (report, response) = try await InteractionClient(layer: layer, session: current).subscribe(
+                    to: read, minInterval: minInterval, maxInterval: maxInterval,
                     register: { id in await self.register(id, of: node, Subscription(follower: follower, feed: feed)) })
-                output.yield(.reports(reports))
+                forward(report)
                 delay = .seconds(1)
                 // Without news for longer than the node promised, it is gone.
                 func watchdog() -> Task<Void, Never> {
                     Task {
-                        do { try await Task.sleep(for: .seconds(Int(response.maxInterval) + 10)) } catch { return }
+                        do { try await Task.sleep(for: .seconds(Int(response.maxInterval)) + reportMargin) } catch {
+                            return
+                        }
                         feed.finish()
                     }
                 }
                 var timer = watchdog()
-                for await reports in updates {
+                for await report in updates {
                     timer.cancel()
                     timer = watchdog()
-                    if !reports.isEmpty { output.yield(.reports(reports)) }
+                    forward(report)
                 }
                 timer.cancel()
             } catch {
