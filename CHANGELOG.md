@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 (2027-01-01)
 
 - Controllers and devices resume sessions: two nodes that know each other reconnect without exchanging certificates and
   signatures again. Either side falls back to a full handshake when it has nothing to resume, such as after a restart.
