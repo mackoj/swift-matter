@@ -61,8 +61,9 @@ public struct CommandPath: Hashable, Sendable {
 
     var tlv: TLVValue { .path([0: endpoint.tlv, 1: cluster.tlv, 2: command.tlv]) }
 
-    init(tlv: TLVValue) throws(TLVError) {
-        endpoint = try EndpointID(tlv: tlv.field(0))
+    /// - Parameter endpoint: stands for the one that a command to a group leaves out.
+    init(tlv: TLVValue, endpoint: EndpointID? = nil) throws(TLVError) {
+        if let endpoint { self.endpoint = endpoint } else { self.endpoint = try EndpointID(tlv: tlv.field(0)) }
         cluster = try ClusterID(tlv: tlv.field(1))
         command = try CommandID(tlv: tlv.field(2))
     }
@@ -435,11 +436,18 @@ struct InvokeRequest: Hashable, Sendable {
     var items: [Item]
     var isTimed = false
     var suppressesResponse = false
+    /// Set for a request to a group, whose paths name no endpoint.
+    var isForGroup = false
 
     var encoded: [UInt8] {
         message([
             0: .bool(suppressesResponse), 1: .bool(isTimed),
-            2: .array(items.map { .fields([0: $0.path.tlv, 1: $0.fields, 2: $0.reference?.tlv]) }),
+            2: .array(
+                items.map {
+                    let path = $0.path
+                    let groupPath = TLVValue.path([1: path.cluster.tlv, 2: path.command.tlv])
+                    return .fields([0: isForGroup ? groupPath : path.tlv, 1: $0.fields, 2: $0.reference?.tlv])
+                }),
         ])
     }
 
@@ -448,12 +456,15 @@ struct InvokeRequest: Hashable, Sendable {
         self.isTimed = isTimed
     }
 
-    init(_ bytes: [UInt8]) throws(TLVError) {
+    /// - Parameter endpoint: stands for the one that a request to a group leaves out.
+    init(_ bytes: [UInt8], endpoint: EndpointID? = nil) throws(TLVError) {
         let tlv = try TLVValue(decoding: bytes)
         items = []
         for item in try tlv.field(2).elements() {
             items.append(
-                Item(path: try CommandPath(tlv: item.field(0)), fields: item[1], reference: try item[2]?.unsigned()))
+                Item(
+                    path: try CommandPath(tlv: item.field(0), endpoint: endpoint), fields: item[1],
+                    reference: try item[2]?.unsigned()))
         }
         suppressesResponse = try tlv.field(0).boolean()
         isTimed = try tlv.field(1).boolean()

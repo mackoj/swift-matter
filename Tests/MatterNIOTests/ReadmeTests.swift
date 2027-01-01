@@ -26,6 +26,17 @@ private func controlADevice(policy: AttestationPolicy) async throws {
     }
 }
 
+private func commandAGroup(
+    controller: MatterController, storage: any MatterStorage, light: MatterNode, plug: MatterNode
+) async throws {
+    let groups = try await MatterGroups(controller: controller, storage: storage)
+    let kitchen = try await groups.create(name: "Kitchen")
+    try await groups.add(light, endpoint: 1, to: kitchen)
+    try await groups.add(plug, endpoint: 1, to: kitchen)
+
+    try await groups.invoke(OnOff.On(), on: kitchen)
+}
+
 private struct Lamp {
     var isOn = false
 }

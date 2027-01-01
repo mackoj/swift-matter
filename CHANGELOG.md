@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Groups: one message commands several devices.
+
+- `MatterGroups` makes groups, puts devices in them and commands them. It needs a `MatterStorage` of its own.
+- Lights and plugs have the Groups cluster, and carry out the commands and writes sent to their groups. Your own endpoints
+  do too with `ClusterServer.groups()`.
+- A device keeps up to three key sets for each fabric, and four groups for each endpoint that can be in groups.
+- Access control entries for groups give access.
+- `MatterTransport.listen(to:)` is new. Without it, a transport of yours still works, but hears no message to a group.
+
+Fixed, in a device: when a commissioning is undone, the key sets that other fabrics wrote meanwhile stay.
+
 ## 0.2.1 (2027-01-01)
 
 Fixed, in a device:

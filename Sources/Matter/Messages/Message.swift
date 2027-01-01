@@ -4,19 +4,30 @@ struct MessageHeader: Hashable, Sendable {
     var securityFlags: UInt8 = 0
     var counter: UInt32
     var source: NodeID?
-    var destination: NodeID?
+    var destination: Destination?
 
-    /// Set for a message to a group rather than to one node.
-    var isGroup: Bool { securityFlags & 0x03 != 0 }
-
-    var encoded: [UInt8] {
-        let flags: UInt8 = (source == nil ? 0 : 0x04) | (destination == nil ? 0 : 0x01)
-        return [flags] + sessionID.littleEndianBytes + [securityFlags] + counter.littleEndianBytes
-            + (source?.rawValue.littleEndianBytes ?? []) + (destination?.rawValue.littleEndianBytes ?? [])
+    enum Destination: Hashable, Sendable {
+        case node(NodeID)
+        case group(GroupID)
     }
 
-    init(sessionID: UInt16, counter: UInt32, source: NodeID? = nil, destination: NodeID? = nil) {
+    var encoded: [UInt8] {
+        let (kind, name): (UInt8, [UInt8]) =
+            switch destination {
+            case nil: (0, [])
+            case .node(let id): (1, id.rawValue.littleEndianBytes)
+            case .group(let id): (2, id.rawValue.littleEndianBytes)
+            }
+        return [(source == nil ? 0 : 0x04) | kind] + sessionID.littleEndianBytes + [securityFlags]
+            + counter.littleEndianBytes + (source?.rawValue.littleEndianBytes ?? []) + name
+    }
+
+    init(
+        sessionID: UInt16, securityFlags: UInt8 = 0, counter: UInt32, source: NodeID? = nil,
+        destination: Destination? = nil
+    ) {
         self.sessionID = sessionID
+        self.securityFlags = securityFlags
         self.counter = counter
         self.source = source
         self.destination = destination
@@ -27,8 +38,6 @@ struct MessageHeader: Hashable, Sendable {
         guard let flags = reader.read(UInt8.self), flags >> 4 == 0, let session = reader.read(UInt16.self),
             let security = reader.read(UInt8.self), let counter = reader.read(UInt32.self)
         else { return nil }
-        // Privacy hides the header with a key no unicast session of version 1 uses.
-        guard security & 0x80 == 0 else { return nil }
         sessionID = session
         securityFlags = security
         self.counter = counter
@@ -40,8 +49,10 @@ struct MessageHeader: Hashable, Sendable {
         case 0: break
         case 1:
             guard let id = reader.read(UInt64.self) else { return nil }
-            destination = NodeID(rawValue: id)
-        case 2: guard reader.take(2) != nil else { return nil }
+            destination = .node(NodeID(rawValue: id))
+        case 2:
+            guard let id = reader.read(UInt16.self) else { return nil }
+            destination = .group(GroupID(rawValue: id))
         default: return nil
         }
         if security & 0x20 != 0 {

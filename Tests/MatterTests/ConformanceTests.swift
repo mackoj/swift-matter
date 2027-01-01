@@ -112,7 +112,7 @@ extension MatterDevice {
         let client = try await administrator(home)
         #expect(
             await status { _ = try await client.read([AttributePath(endpoint: 1, attribute: 0)]) } == .invalidAction)
-        #expect(try await client.read([AttributePath(endpoint: 1, attribute: .clusterRevision)]).count == 4)
+        #expect(try await client.read([AttributePath(endpoint: 1, attribute: .clusterRevision)]).count == 5)
     }
 
     /// TC_IDM_4_2

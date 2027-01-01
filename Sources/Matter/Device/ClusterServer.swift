@@ -16,7 +16,8 @@ public struct CommandContext: Sendable {
     public let endpoint: EndpointID
     /// The fabric the command came from, or `nil` during commissioning.
     public let fabric: FabricIndex?
-    let session: SessionKey
+    /// `nil` for a command to a group.
+    let session: SessionKey?
 
     /// The value of an attribute of the same endpoint, or `nil` when the endpoint does not have it.
     public func value<Value>(of attribute: Attribute<Value>) async -> Value? {
@@ -202,20 +203,22 @@ extension DeviceEndpoint {
     /// A light that turns on and off, and is as it was after a restart.
     public static func onOffLight(id: EndpointID, isOn: Bool = false) -> DeviceEndpoint {
         DeviceEndpoint(
-            id: id, deviceTypes: [.init(id: 0x0100, revision: 3)], clusters: [.identify(type: 2), .onOff(isOn: isOn)])
+            id: id, deviceTypes: [.init(id: 0x0100, revision: 3)],
+            clusters: [.identify(type: 2), .groups(), .onOff(isOn: isOn)])
     }
 
     /// A light with a brightness.
     public static func dimmableLight(id: EndpointID, isOn: Bool = false, level: UInt8 = 254) -> DeviceEndpoint {
         DeviceEndpoint(
             id: id, deviceTypes: [.init(id: 0x0101, revision: 3)],
-            clusters: [.identify(type: 2), .onOff(isOn: isOn), .levelControl(level: level)])
+            clusters: [.identify(type: 2), .groups(), .onOff(isOn: isOn), .levelControl(level: level)])
     }
 
     /// A socket that turns on and off.
     public static func plug(id: EndpointID, isOn: Bool = false) -> DeviceEndpoint {
         DeviceEndpoint(
-            id: id, deviceTypes: [.init(id: 0x010a, revision: 3)], clusters: [.identify(type: 2), .onOff(isOn: isOn)])
+            id: id, deviceTypes: [.init(id: 0x010a, revision: 3)],
+            clusters: [.identify(type: 2), .groups(), .onOff(isOn: isOn)])
     }
 
     /// - Parameters:
@@ -287,6 +290,39 @@ extension ClusterServer {
         cluster.add(Identify.identifyType, type)
         cluster.on(Identify.Identify.self, privilege: .manage) { command, context in
             await context.device.identify(for: command.time, endpoint: context.endpoint)
+            return NoFields()
+        }
+        return cluster
+    }
+
+    /// Lets controllers put the endpoint in groups, so that one message reaches them all.
+    public static func groups() -> ClusterServer {
+        var cluster = ClusterServer(id: Groups.id, revision: 4, features: 0x01)
+        cluster.add(Groups.nameSupport, 0x80)
+        cluster.on(Groups.AddGroup.self, privilege: .manage) { command, context in
+            let status = try await context.device.addGroup(command.group, name: command.name, context: context)
+            return Groups.GroupResponse(status: status, group: command.group)
+        }
+        cluster.on(Groups.ViewGroup.self) { command, context in
+            try await context.device.viewGroup(command.group, context: context)
+        }
+        cluster.on(Groups.GetGroupMembership.self) { command, context in
+            let groups = try await context.device.groups(of: context).map(\.id)
+            return Groups.GetGroupMembership.Response(
+                groups: command.groups.isEmpty ? groups : groups.filter(command.groups.contains))
+        }
+        cluster.on(Groups.RemoveGroup.self, privilege: .manage) { command, context in
+            let status = try await context.device.removeGroup(command.group, context: context)
+            return Groups.GroupResponse(status: status, group: command.group)
+        }
+        cluster.on(Groups.RemoveAllGroups.self, privilege: .manage) { _, context in
+            try await context.device.removeAllGroups(context)
+            return NoFields()
+        }
+        cluster.on(Groups.AddGroupIfIdentifying.self, privilege: .manage) { command, context in
+            guard await context.value(of: Identify.identifyTime) ?? 0 > 0 else { return NoFields() }
+            let status = try await context.device.addGroup(command.group, name: command.name, context: context)
+            guard status == .success else { throw status }
             return NoFields()
         }
         return cluster

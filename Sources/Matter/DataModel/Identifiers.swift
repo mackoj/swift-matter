@@ -45,6 +45,12 @@ public struct FabricIndex: MatterIdentifier {
     public init(rawValue: UInt8) { self.rawValue = rawValue }
 }
 
+/// A group of endpoints, which one message reaches together. Zero is no group.
+public struct GroupID: MatterIdentifier {
+    public var rawValue: UInt16
+    public init(rawValue: UInt16) { self.rawValue = rawValue }
+}
+
 public struct VendorID: MatterIdentifier {
     public var rawValue: UInt16
     public init(rawValue: UInt16) { self.rawValue = rawValue }

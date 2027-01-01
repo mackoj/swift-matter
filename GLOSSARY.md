@@ -17,4 +17,6 @@ The terms of the Matter specification, as this package uses them.
 - **Exchange**: a request and its answers within a session.
 - **Fail-safe**: the timer that undoes an unfinished commissioning.
 - **Attestation**: how a device proves that it is a genuine product.
+- **Group**: endpoints that one message commands together. Nothing answers it.
+- **Key set**: the keys that the members of some groups share. Key set 0 is the fabric's own.
 - **Setup code**: the QR code or the digits that hold a device's passcode and discriminator.

@@ -53,7 +53,6 @@ cd /root/python_testing/scripts/sdk || exit 1
 # TESTS
 
 # Access control. Left out:
-#   TC_ACE_1_6: group messages.
 #   TC_ACL_2_11: access restrictions, an optional feature.
 run TC_AccessChecker
 run TC_ACE_1_2
@@ -61,6 +60,7 @@ run TC_ACE_1_3
 run TC_ACE_1_4 --endpoint 1 --int-arg PIXIT.ACE.APPENDPOINT:1 --int-arg PIXIT.ACE.APPDEVTYPEID:0x0101 \
     --string-arg PIXIT.ACE.APPCLUSTER:OnOff --string-arg PIXIT.ACE.APPATTRIBUTE:OnOff
 run TC_ACE_1_5
+run TC_ACE_1_6 --endpoint 1
 run TC_ACL_2_2
 run TC_ACL_2_3 --endpoint 0
 run TC_ACL_2_4
@@ -118,7 +118,7 @@ run TC_SC_4_1
 run TC_SC_4_3
 
 # The data model. Left out:
-#   TC_DeviceConformance's test_TC_IDM_10_5: the light has no groups, and does not have every lighting feature.
+#   TC_DeviceConformance's test_TC_IDM_10_5: the lights have no scenes, and not every lighting feature.
 #   TC_TestAttrAvail: tests the test framework.
 run TC_DeviceBasicComposition --tests test_TC_DESC_2_1 test_TC_DESC_2_2 test_TC_DT_1_1 test_TC_IDM_11_1 \
     test_TC_IDM_12_1 test_TC_IDM_10_1 test_TC_PS_3_1 test_TC_SM_1_1 test_TC_SM_1_2
@@ -160,8 +160,9 @@ run TC_SC_5_1
 run TC_SC_5_2
 
 # The clusters of the endpoints. Left out:
-#   TC_G_2_2, TC_S_2_3: groups and scenes.
+#   TC_S_2_3: scenes.
 #   TC_LVL_9_1, TC_OO_2_7, TC_OO_2_8: the lighting features.
+run TC_G_2_2 --endpoint 1
 run TC_GC_2_1 --endpoint 0
 run TC_I_2_4 --endpoint 1
 run TC_LVL_2_3 --endpoint 1

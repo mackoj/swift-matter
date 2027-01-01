@@ -7,7 +7,6 @@ struct AccessControlEntry: Hashable, Sendable {
     }
 
     static let certificateMode: UInt8 = 2
-    /// Entries for groups are kept, but give nothing: the library does not take part in group messaging.
     static let groupMode: UInt8 = 3
 
     var fabric: FabricIndex
@@ -83,19 +82,29 @@ struct AccessControlEntry: Hashable, Sendable {
         }
     }
 
-    /// Whether the entry lets a node with this identity use `cluster` on `endpoint`.
+    /// Whether the entry lets `peer` use `cluster` on `endpoint`.
     func grants(
-        _ required: AccessPrivilege, to node: NodeID, tags: [UInt32], cluster: ClusterID, endpoint: EndpointID,
+        _ required: AccessPrivilege, to peer: SessionPeer, cluster: ClusterID, endpoint: EndpointID,
         deviceTypes: [DeviceTypeID]
     ) -> Bool {
-        guard privilege >= required, mode == Self.certificateMode else { return false }
-        let isSubject =
-            subjects.isEmpty
-            || subjects.contains { subject in
-                guard let wanted = subject.authenticatedTag else { return subject == node }
-                // The same tag, at this version or a later one (section 6.6.2.1.2).
-                return tags.contains { $0 >> 16 == wanted >> 16 && $0 & 0xffff >= wanted & 0xffff }
-            }
+        guard privilege >= required else { return false }
+        let isSubject: Bool
+        switch peer {
+        case .commissioning: isSubject = false
+        case .node(let node, let index, let tags):
+            isSubject =
+                fabric == index && mode == Self.certificateMode
+                && (subjects.isEmpty
+                    || subjects.contains { subject in
+                        guard let wanted = subject.authenticatedTag else { return subject == node }
+                        // The same tag, at this version or a later one (section 6.6.2.1.2).
+                        return tags.contains { $0 >> 16 == wanted >> 16 && $0 & 0xffff >= wanted & 0xffff }
+                    })
+        case .group(let group, let index):
+            isSubject =
+                fabric == index && mode == Self.groupMode
+                && (subjects.isEmpty || subjects.contains(NodeID(rawValue: UInt64(group.rawValue))))
+        }
         let isTarget =
             targets.isEmpty
             || targets.contains { target in

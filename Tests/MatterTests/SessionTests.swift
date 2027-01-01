@@ -23,7 +23,7 @@ private let fast = SessionParameters(idleInterval: 20, activeInterval: 20)
 @Suite struct MessageTests {
     @Test func headersRoundTrip() throws {
         // Given
-        let header = MessageHeader(sessionID: 0x1234, counter: 7, source: 9, destination: 10)
+        let header = MessageHeader(sessionID: 0x1234, counter: 7, source: 9, destination: .node(10))
         let message = Message(
             protocolID: 1, opcode: 2, exchangeID: 3, isFromInitiator: true, needsAcknowledgement: true,
             acknowledged: 4, payload: [5])
@@ -39,7 +39,7 @@ private let fast = SessionParameters(idleInterval: 20, activeInterval: 20)
     }
 
     @Test func damagedMessagesAreRefused() {
-        let bytes = MessageHeader(sessionID: 1, counter: 7, source: 9, destination: 10).encoded
+        let bytes = MessageHeader(sessionID: 1, counter: 7, source: 9, destination: .node(10)).encoded
         for count in 0..<bytes.count {
             var reader = ByteReader(Array(bytes[..<count]))
             #expect(MessageHeader(&reader) == nil)

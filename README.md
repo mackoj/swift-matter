@@ -43,6 +43,20 @@ for try await start in light.events(of: BasicInformation.StartUp.self, endpoint:
 }
 ```
 
+A group of devices takes one message, so that its lights change together:
+
+```swift
+let groups = try await MatterGroups(controller: controller, storage: storage)
+let kitchen = try await groups.create(name: "Kitchen")
+try await groups.add(light, endpoint: 1, to: kitchen)
+try await groups.add(plug, endpoint: 1, to: kitchen)
+
+try await groups.invoke(OnOff.On(), on: kitchen)
+```
+
+Nothing answers such a message, and one that is lost is not sent again. `storage` keeps the groups and their keys: a place
+of their own, like the one of a [device](#be-a-device).
+
 The `attestation` policy says how a device must prove that it is genuine. `AttestationPolicy(trustedAuthorities:declarationSigners:)`
 takes the certificates the CSA publishes in its [ledger](https://webui.dcl.csa-iot.org); the library ships none.
 `.acceptAnyDevice` skips the proof.
@@ -78,6 +92,9 @@ for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) {
 ```
 
 `storage` is yours: two functions, `load` and `save`, that keep some bytes across restarts. They hold private keys.
+
+Lights and plugs can be put in groups. Messages to groups come to port 5540, over IPv6: a device on another port does not
+hear them.
 
 `MatterTestCredentials` identifies the device as a development one: controllers warn about it or refuse it. A product
 needs its own certificates.
@@ -131,12 +148,13 @@ A device remembers its last 64 events, the most important ones longest. They are
 | | |
 |---|---|
 | Bringing a device onto the network | No Bluetooth, Wi-Fi or Thread setup: a device must be on the network already, or be shared by another controller. |
-| Group messages, TCP, over-the-air updates, bridges | No. |
+| TCP, over-the-air updates, bridges, scenes | No. |
+| Groupcast | No. It replaces the Groups cluster on the newest devices: a controller can't add those to a group, and gets `invalidInState`. |
 | Session resumption | No: a full handshake each time, which the specification allows. |
 | Battery devices that sleep for long (ICD) | No. |
 | Certificate dates | Checked against each other, not against today: the library reads no clock. |
 | Transitions of dimmable lights | Applied at once. |
-| iOS, tvOS, visionOS | `MulticastDiscovery` needs the `com.apple.developer.networking.multicast` entitlement, which Apple grants on request. |
+| iOS, tvOS, visionOS | `MulticastDiscovery` and groups need the `com.apple.developer.networking.multicast` entitlement, which Apple grants on request. |
 
 ## Packages
 
@@ -163,8 +181,8 @@ Swift 6.2 or later; macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, Linux.
 encodings against the vectors of the specification and the SDK.
 
 `Interop/run.sh` runs them against the [SDK](https://github.com/project-chip/connectedhomeip)'s own programs, in Linux
-containers: `chip-tool` commissions and uses our device, and our controller commissions and uses `chip-lighting-app`. Apple Home,
-Google Home, Home Assistant and store-bought devices have not been tried yet.
+containers: `chip-tool` commissions and uses our device, and our controller commissions and uses `chip-lighting-app`, and
+commands `chip-all-clusters-minimal-app` in a group. Apple Home, Google Home, Home Assistant and store-bought devices have not been tried yet.
 
 `Interop/run.sh certification` runs the SDK's certification scripts, `TC_*.py`, against our device. It takes a quarter of
 an hour; name some scripts to run only those. [`Interop/certification.sh`](Interop/certification.sh) lists them, and says

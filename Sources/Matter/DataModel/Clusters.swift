@@ -20,6 +20,147 @@ public enum OnOff {
     }
 }
 
+/// Groups (application cluster specification, section 1.3): the groups an endpoint is in. `MatterGroups` does all it takes
+/// to command one.
+public enum Groups {
+    public static let id: ClusterID = 0x0004
+    /// Bit 7 is set when the device keeps the names.
+    public static let nameSupport = Attribute<UInt8>(id, 0x0000)
+
+    /// The answer about one group.
+    public struct GroupResponse: TLVConvertible {
+        public var status: InteractionStatus
+        public var group: GroupID
+
+        public init(status: InteractionStatus, group: GroupID) {
+            self.status = status
+            self.group = group
+        }
+        public var tlv: TLVValue { .fields([0: status.rawValue.tlv, 1: group.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) {
+            status = InteractionStatus(rawValue: try tlv.field(0).unsigned())
+            group = try GroupID(tlv: tlv.field(1))
+        }
+    }
+
+    /// Adds the endpoint to a group, whose key the device must have.
+    public struct AddGroup: ClusterCommand {
+        public typealias Response = GroupResponse
+        public static let cluster = Groups.id
+        public static let id: CommandID = 0x00
+        public static let responseID: CommandID? = 0x00
+        public var group: GroupID
+        /// 16 bytes at most.
+        public var name: String
+
+        public init(group: GroupID, name: String = "") {
+            self.group = group
+            self.name = name
+        }
+        public var tlv: TLVValue { .fields([0: group.tlv, 1: name.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) {
+            group = try GroupID(tlv: tlv.field(0))
+            name = try tlv.field(1).text()
+        }
+    }
+
+    public struct ViewGroup: ClusterCommand {
+        public static let cluster = Groups.id
+        public static let id: CommandID = 0x01
+        public static let responseID: CommandID? = 0x01
+        public var group: GroupID
+
+        public init(group: GroupID) { self.group = group }
+        public var tlv: TLVValue { .fields([0: group.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) { group = try GroupID(tlv: tlv.field(0)) }
+
+        public struct Response: TLVConvertible {
+            public var status: InteractionStatus
+            public var group: GroupID
+            public var name: String
+
+            public init(status: InteractionStatus, group: GroupID, name: String) {
+                self.status = status
+                self.group = group
+                self.name = name
+            }
+            public var tlv: TLVValue { .fields([0: status.rawValue.tlv, 1: group.tlv, 2: name.tlv]) }
+            public init(tlv: TLVValue) throws(TLVError) {
+                status = InteractionStatus(rawValue: try tlv.field(0).unsigned())
+                group = try GroupID(tlv: tlv.field(1))
+                name = try tlv.field(2).text()
+            }
+        }
+    }
+
+    /// Asks which of some groups the endpoint is in.
+    public struct GetGroupMembership: ClusterCommand {
+        public static let cluster = Groups.id
+        public static let id: CommandID = 0x02
+        public static let responseID: CommandID? = 0x02
+        /// Empty for every group.
+        public var groups: [GroupID]
+
+        public init(groups: [GroupID] = []) { self.groups = groups }
+        public var tlv: TLVValue { .fields([0: groups.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) { groups = try [GroupID](tlv: tlv.field(0)) }
+
+        public struct Response: TLVConvertible {
+            /// How many more groups there is room for, or `nil` when the device does not tell.
+            public var capacity: UInt8?
+            public var groups: [GroupID]
+
+            public init(capacity: UInt8? = nil, groups: [GroupID]) {
+                self.capacity = capacity
+                self.groups = groups
+            }
+            public var tlv: TLVValue { .fields([0: capacity.tlv, 1: groups.tlv]) }
+            public init(tlv: TLVValue) throws(TLVError) {
+                capacity = try UInt8?(tlv: tlv.field(0))
+                groups = try [GroupID](tlv: tlv.field(1))
+            }
+        }
+    }
+
+    public struct RemoveGroup: ClusterCommand {
+        public typealias Response = GroupResponse
+        public static let cluster = Groups.id
+        public static let id: CommandID = 0x03
+        public static let responseID: CommandID? = 0x03
+        public var group: GroupID
+
+        public init(group: GroupID) { self.group = group }
+        public var tlv: TLVValue { .fields([0: group.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) { group = try GroupID(tlv: tlv.field(0)) }
+    }
+
+    public struct RemoveAllGroups: FieldlessCommand {
+        public static let cluster = Groups.id
+        public static let id: CommandID = 0x04
+        public init() {}
+    }
+
+    /// Adds the endpoint to a group if it is showing which one it is.
+    public struct AddGroupIfIdentifying: ClusterCommand {
+        public typealias Response = NoFields
+        public static let cluster = Groups.id
+        public static let id: CommandID = 0x05
+        public var group: GroupID
+        /// 16 bytes at most.
+        public var name: String
+
+        public init(group: GroupID, name: String = "") {
+            self.group = group
+            self.name = name
+        }
+        public var tlv: TLVValue { .fields([0: group.tlv, 1: name.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) {
+            group = try GroupID(tlv: tlv.field(0))
+            name = try tlv.field(1).text()
+        }
+    }
+}
+
 /// Level Control (application cluster specification, section 1.6): a light's brightness, from 1 to 254.
 public enum LevelControl {
     public static let id: ClusterID = 0x0008

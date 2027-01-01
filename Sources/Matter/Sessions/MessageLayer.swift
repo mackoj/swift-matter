@@ -35,6 +35,28 @@ actor MessageLayer {
         var endsSession = false
     }
 
+    /// One of the keys this node shares with groups, and the groups it is in.
+    struct GroupSession: Sendable {
+        var fabric: FabricIndex
+        var keySet: UInt16
+        var key: GroupKey
+        var groups: Set<GroupID>
+    }
+
+    /// A message to a group this node is in. Nothing answers it.
+    struct GroupMessage: Sendable {
+        var fabric: FabricIndex
+        var group: GroupID
+        var message: Message
+    }
+
+    /// Counters are followed for each key set, as the SDK does.
+    private struct GroupSender: Hashable {
+        var fabric: FabricIndex
+        var keySet: UInt16
+        var node: NodeID
+    }
+
     private struct UnsecuredPeer {
         var address: PeerAddress
         var window = ReplayWindow()
@@ -44,6 +66,7 @@ actor MessageLayer {
     static let maximumTransmissions = 5
     private static let maximumSessions = 48
     private static let maximumUnsecuredExchanges = 16
+    private static let maximumGroupSendersPerFabric = 16
 
     private let transport: any MatterTransport
     /// What this node tells its peers about itself.
@@ -57,6 +80,11 @@ actor MessageLayer {
     private var nextWaiter: UInt64 = 0
     private var handler: Handler?
     private var receiving: Task<Void, Never>?
+    private var groupSessions: [GroupSession] = []
+    private var groupSenders: [GroupSender: (window: ReplayWindow, lastHeard: ContinuousClock.Instant)] = [:]
+    /// Group messages wait here for their turn: without answers, only their order tells which came last.
+    private let groupMessages = AsyncStream.makeStream(of: GroupMessage.self, bufferingPolicy: .bufferingOldest(64))
+    private var groupHandling: Task<Void, Never>?
     private var isStopped = false
 
     init(transport: any MatterTransport, parameters: SessionParameters) {
@@ -64,10 +92,15 @@ actor MessageLayer {
         self.parameters = parameters
     }
 
-    /// Starts receiving. `handler` is called with each exchange a peer opens.
-    func start(handler: @escaping Handler) {
+    /// Starts receiving. `handler` is called with each exchange a peer opens, and `groupHandler` with each message to a
+    /// group, one at a time.
+    func start(
+        handler: @escaping Handler, groupHandler: @escaping @Sendable (GroupMessage) async -> Void = { _ in }
+    ) {
         guard receiving == nil, !isStopped else { return }
         self.handler = handler
+        let messages = groupMessages.stream
+        groupHandling = Task { for await message in messages { await groupHandler(message) } }
         let datagrams = transport.datagrams
         receiving = Task { [weak self] in
             for await datagram in datagrams { await self?.receive(datagram) }
@@ -79,6 +112,7 @@ actor MessageLayer {
         for id in Array(sessions.keys) { await closeSession(id) }
         isStopped = true
         receiving?.cancel()
+        groupHandling?.cancel()
         handler = nil
         for exchange in Array(exchanges.keys) { remove(exchange, failure: .closed) }
     }
@@ -105,8 +139,8 @@ actor MessageLayer {
         sessions[session.localID] = session
     }
 
-    func session(_ key: SessionKey) -> SecureSession? {
-        guard case .secure(let id) = key else { return nil }
+    func session(_ key: SessionKey?) -> SecureSession? {
+        guard case .secure(let id)? = key else { return nil }
         return sessions[id]
     }
 
@@ -302,7 +336,7 @@ actor MessageLayer {
             unsecuredCounter &+= 1
             let header = MessageHeader(
                 sessionID: 0, counter: unsecuredCounter, source: isLocal ? initiator : nil,
-                destination: isLocal ? nil : initiator)
+                destination: isLocal ? nil : .node(initiator))
             return (header.encoded + message.encoded, unsecuredCounter)
         }
     }
@@ -314,8 +348,13 @@ actor MessageLayer {
     }
 
     private func receive(_ datagram: Datagram) async {
+        guard !isStopped else { return }
+        if let session = GroupKey.sessionID(of: datagram.bytes) {
+            return receiveGroup(datagram.bytes, session: session)
+        }
         var reader = ByteReader(datagram.bytes)
-        guard !isStopped, let header = MessageHeader(&reader), !header.isGroup else { return }
+        // Privacy, 0x80, hides the header with a key no unicast session of version 1 uses.
+        guard let header = MessageHeader(&reader), header.securityFlags & 0x80 == 0 else { return }
         let headerBytes = Array(datagram.bytes.dropLast(reader.rest.count))
         let payload = Array(reader.rest)
 
@@ -327,7 +366,7 @@ actor MessageLayer {
             // The initiator names itself, and the responder repeats that name.
             if parsed.isFromInitiator, let source = header.source {
                 key = .unsecured(initiator: source, isLocal: false)
-            } else if !parsed.isFromInitiator, let destination = header.destination {
+            } else if !parsed.isFromInitiator, case .node(let destination)? = header.destination {
                 key = .unsecured(initiator: destination, isLocal: true)
             } else {
                 return
@@ -406,6 +445,63 @@ actor MessageLayer {
         } else {
             exchanges[exchange]?.inbox.append(message)
         }
+    }
+}
+
+// MARK: Groups
+
+extension MessageLayer {
+    /// Replaces the groups this node listens to.
+    func setGroups(_ sessions: [GroupSession]) {
+        // A sender starts afresh only once none of the keys it was heard with is left: until then, its old messages
+        // could be played again.
+        let old = groupSessions
+        groupSenders = groupSenders.filter { sender, _ in
+            func keys(_ sessions: [GroupSession]) -> Set<UInt16> {
+                Set(sessions.filter { $0.fabric == sender.fabric && $0.keySet == sender.keySet }.map(\.key.sessionID))
+            }
+            return !keys(old).isDisjoint(with: keys(sessions))
+        }
+        groupSessions = sessions
+    }
+
+    func listen(to multicastHosts: Set<String>) async throws { try await transport.listen(to: multicastHosts) }
+
+    private func receiveGroup(_ bytes: [UInt8], session id: UInt16) {
+        for session in groupSessions where session.key.sessionID == id {
+            guard let (group, source, counter, message) = session.key.open(bytes), session.groups.contains(group)
+            else { continue }
+            // Nobody acknowledges a message to a group.
+            guard message.isFromInitiator, !message.needsAcknowledgement else { return }
+            let sender = GroupSender(fabric: session.fabric, keySet: session.keySet, node: source)
+            if groupSenders[sender] == nil {
+                // Only a holder of the key gets here, and one fabric can't make another's senders forgotten.
+                let others = groupSenders.filter { $0.key.fabric == session.fabric }
+                if others.count >= Self.maximumGroupSendersPerFabric,
+                    let oldest = others.min(by: { $0.value.lastHeard < $1.value.lastHeard })?.key
+                {
+                    groupSenders[oldest] = nil
+                }
+            }
+            // The first counter is trusted.
+            guard groupSenders[sender, default: (ReplayWindow(), .now)].window.accept(counter, rollsOver: true) else {
+                return
+            }
+            groupSenders[sender]?.lastHeard = .now
+            groupMessages.continuation.yield(
+                GroupMessage(fabric: session.fabric, group: group, message: message))
+            return
+        }
+    }
+
+    /// Sends a message that a group protects, once.
+    func send(_ bytes: [UInt8], to address: PeerAddress) async throws {
+        try await transport.send(Datagram(bytes: bytes, address: address))
+    }
+
+    func makeExchangeID() -> UInt16 {
+        nextExchangeID &+= 1
+        return nextExchangeID
     }
 }
 
