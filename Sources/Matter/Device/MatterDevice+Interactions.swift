@@ -386,8 +386,7 @@ extension MatterDevice {
             cancelSubscription(id)
             throw error
         }
-        subscriptions[id]?.isActive = true
-        subscriptions[id]?.lastReport = .now
+        subscriptions[id]?.state = .waiting(since: .now, due: nil)
         scheduleReport(id)
     }
 
@@ -410,37 +409,40 @@ extension MatterDevice {
 
     /// Plans the next report: soon after a change, or before the subscriber gives the device up for lost.
     func scheduleReport(_ id: UInt32) {
-        guard let subscription = subscriptions[id], subscription.isActive, !subscription.isReporting else { return }
-        subscription.timer?.cancel()
+        guard let subscription = subscriptions[id], case .waiting(let since, let planned) = subscription.state else {
+            return
+        }
         // The margin leaves time for retransmissions.
         let hasNews = !subscription.changed.isEmpty || subscription.isUrgent
         let interval = hasNews ? subscription.minInterval : subscription.maxInterval * 3 / 4
-        let elapsed = .now - subscription.lastReport
+        // Even at once, changes made together go in one report.
+        let due = max(since + interval, .now + .milliseconds(10))
+        // Later changes don't put a report off, and one that is due may have started.
+        if let planned, planned <= due { return }
+        subscription.timer?.cancel()
+        subscriptions[id]?.state = .waiting(since: since, due: due)
         subscriptions[id]?.timer = Task { [weak self] in
-            // Even at once, changes made together go in one report.
-            do { try await Task.sleep(for: max(interval - elapsed, .milliseconds(10))) } catch { return }
+            do { try await Task.sleep(until: due, clock: .continuous) } catch { return }
             await self?.reportChanges(id)
         }
     }
 
     private func reportChanges(_ id: UInt32) async {
-        guard let subscription = subscriptions[id], !subscription.isReporting else { return }
-        guard await layer.isOpen(subscription.session) else { return cancelSubscription(id) }
-        // Read again: another change may have arrived.
-        guard let changed = subscriptions[id]?.changed, let firstEvent = subscriptions[id]?.nextEvent else { return }
+        guard let session = subscriptions[id]?.session, case .waiting? = subscriptions[id]?.state else { return }
+        subscriptions[id]?.state = .reporting
+        guard await layer.isOpen(session) else { return cancelSubscription(id) }
+        guard let subscription = subscriptions[id] else { return }
         subscriptions[id]?.changed = []
         subscriptions[id]?.nextEvent = eventLog.nextNumber
         subscriptions[id]?.isUrgent = false
-        subscriptions[id]?.isReporting = true
-        let items = reportItems(for: subscription.request, peer: subscription.peer, changed: changed)
-        let events = newEvents(for: subscription.request, peer: subscription.peer, from: firstEvent)
-        let exchange = await layer.open(on: .secure(subscription.session))
+        let items = reportItems(for: subscription.request, peer: subscription.peer, changed: subscription.changed)
+        let events = newEvents(for: subscription.request, peer: subscription.peer, from: subscription.nextEvent)
+        let exchange = await layer.open(on: .secure(session))
         do {
             try await report(
                 ReportData.chunks(of: items, events: events, subscription: id), on: exchange, isRead: false)
             await layer.close(exchange)
-            subscriptions[id]?.isReporting = false
-            subscriptions[id]?.lastReport = .now
+            subscriptions[id]?.state = .waiting(since: .now, due: nil)
             scheduleReport(id)
         } catch {
             // The subscriber is gone, or no longer knows the subscription.
@@ -456,7 +458,7 @@ extension MatterDevice {
     ) async {
         let path = EventPath(Event.self, endpoint: 0)
         let followers = subscriptions.filter { _, subscription in
-            subscription.isActive && isConcerned(subscription.peer)
+            subscription.state != .starting && isConcerned(subscription.peer)
                 && subscription.request.events.contains { $0.covers(path) }
         }.keys
         guard !followers.isEmpty else { return }
@@ -475,9 +477,9 @@ extension MatterDevice {
     /// Reports until there is nothing left, after any report under way.
     private func reportEverything(_ id: UInt32) async {
         while let subscription = subscriptions[id], !Task.isCancelled,
-            subscription.isReporting || subscription.nextEvent < eventLog.nextNumber
+            subscription.state == .reporting || subscription.nextEvent < eventLog.nextNumber
         {
-            if subscription.isReporting {
+            if subscription.state == .reporting {
                 try? await Task.sleep(for: .milliseconds(10))
             } else {
                 await reportChanges(id)

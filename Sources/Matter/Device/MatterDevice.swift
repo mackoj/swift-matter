@@ -68,15 +68,20 @@ public actor MatterDevice {
         var fabrics: [Fabric]
         var accessControl: TLVValue
         var groupKeySets: [FabricIndex: [UInt16: TLVValue]]
-        /// The fabric that armed it, or that was added under it.
         /// The fail-safe can't be extended beyond this (MaxCumulativeFailsafeSeconds).
         var deadline = ContinuousClock.now + .seconds(900)
+        /// The fabric that armed it, or that was added under it.
         var fabric: FabricIndex?
-        var root: MatterCertificate?
-        var key: (key: SigningKey, isForUpdate: Bool)?
-        /// A fabric was added or updated.
-        var isUsed = false
+        var credentials = Credentials.pending(root: nil, key: nil)
         var timer: Task<Void, Never>?
+
+        /// A fail-safe serves to add or to update one fabric.
+        enum Credentials {
+            /// What a fabric is made of arrives piece by piece.
+            case pending(root: MatterCertificate?, key: (key: SigningKey, isForUpdate: Bool)?)
+            /// A fabric was added or updated.
+            case used
+        }
     }
 
     struct CommissioningWindow {
@@ -94,15 +99,21 @@ public actor MatterDevice {
         var request: ReadRequest
         var minInterval: Duration
         var maxInterval: Duration
-        var isActive = false
-        var isReporting = false
+        var state = State.starting
         var changed: Set<AttributePath> = []
         /// The first event that was not reported yet.
         var nextEvent: UInt64
         /// An urgent event waits to be reported.
         var isUrgent = false
-        var lastReport = ContinuousClock.now
         var timer: Task<Void, Never>?
+
+        enum State: Equatable {
+            /// The first report is under way.
+            case starting
+            /// The last report ended at `since`. The next one starts at `due`, once it is planned.
+            case waiting(since: ContinuousClock.Instant, due: ContinuousClock.Instant?)
+            case reporting
+        }
     }
 
     public nonisolated let configuration: DeviceConfiguration

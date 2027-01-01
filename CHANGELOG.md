@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Fixed, in a device:
+
+- An attribute that changes more often than every 10 ms is reported. Each change used to put the report off.
+- A change just as a report starts no longer ends the subscription.
+- The root certificate of a fabric being added is listed once.
+
 ## 0.2.0 (2027-01-01)
 
 Events, for devices and controllers.
