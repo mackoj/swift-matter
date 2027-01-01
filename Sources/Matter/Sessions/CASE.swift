@@ -10,6 +10,8 @@ enum CASE {
     /// What one side signs, and sends encrypted.
     private struct Credentials {
         var certificate: MatterCertificate
+        /// The one the certificate names.
+        var node: NodeID
         var intermediate: MatterCertificate?
         var signature: [UInt8]
         /// What the responder will call this session if it is resumed.
@@ -17,6 +19,7 @@ enum CASE {
 
         init(fabric: Fabric, ownKey: [UInt8], peerKey: [UInt8]) throws {
             certificate = fabric.certificate
+            node = fabric.nodeID
             intermediate = fabric.intermediate
             signature = try fabric.key.sign(
                 Self.toBeSigned(certificate, intermediate, ownKey: ownKey, peerKey: peerKey))
@@ -33,6 +36,10 @@ enum CASE {
             signature = try tlv.field(3).octets(count: 64)
             resumptionID = try tlv[4]?.octets(count: 16)
             try MatterCertificate.verify(node: certificate, intermediate: intermediate, root: fabric.root)
+            guard let node = certificate.nodeID else {
+                throw MatterError.invalidCertificate("not a node's certificate")
+            }
+            self.node = node
             guard certificate.fabricID == fabric.fabricID,
                 SigningKey.isValid(
                     signature: signature,
@@ -59,12 +66,12 @@ enum CASE {
         }
 
         func peer(on fabric: Fabric) -> SessionPeer {
-            .node(certificate.nodeID!, fabric: fabric.index, authenticatedTags: certificate.authenticatedTags)
+            .node(node, fabric: fabric.index, authenticatedTags: certificate.authenticatedTags)
         }
 
         func resumption(_ id: [UInt8], secret: [UInt8], on fabric: Fabric) -> Resumption {
             Resumption(
-                id: id, secret: secret, certificate: fabric.certificate, node: certificate.nodeID!,
+                id: id, secret: secret, certificate: fabric.certificate, node: node,
                 authenticatedTags: certificate.authenticatedTags)
         }
     }
@@ -117,7 +124,7 @@ enum CASE {
                 credentials = try Credentials(
                     sealed: tlv.field(4).octets(), key: sigma2Key, nonce: "NCASE_Sigma2N", ownKey: ownKey,
                     peerKey: peerKey, fabric: fabric)
-                guard credentials.certificate.nodeID == node else {
+                guard credentials.node == node else {
                     throw MatterError.invalidCertificate("another node answered")
                 }
             } catch {

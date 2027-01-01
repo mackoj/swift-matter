@@ -34,6 +34,7 @@ public struct NodeID: MatterIdentifier {
     }
 }
 
+/// Names a fabric, together with its root certificate.
 public struct FabricID: MatterIdentifier {
     public var rawValue: UInt64
     public init(rawValue: UInt64) { self.rawValue = rawValue }
@@ -51,6 +52,7 @@ public struct GroupID: MatterIdentifier {
     public init(rawValue: UInt16) { self.rawValue = rawValue }
 }
 
+/// A company, in the list of the Connectivity Standards Alliance.
 public struct VendorID: MatterIdentifier {
     public var rawValue: UInt16
     public init(rawValue: UInt16) { self.rawValue = rawValue }
@@ -59,11 +61,13 @@ public struct VendorID: MatterIdentifier {
     public static let test: VendorID = 0xfff1
 }
 
+/// A product, among those of its vendor.
 public struct ProductID: MatterIdentifier {
     public var rawValue: UInt16
     public init(rawValue: UInt16) { self.rawValue = rawValue }
 }
 
+/// One function of a node, such as one of two plugs.
 public struct EndpointID: MatterIdentifier {
     public var rawValue: UInt16
     public init(rawValue: UInt16) { self.rawValue = rawValue }
@@ -72,6 +76,7 @@ public struct EndpointID: MatterIdentifier {
     public static let root: EndpointID = 0
 }
 
+/// A kind of cluster: what an endpoint can do, such as being turned on and off.
 public struct ClusterID: MatterIdentifier {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
@@ -86,6 +91,7 @@ public struct ClusterID: MatterIdentifier {
     }
 }
 
+/// An attribute, among those of its cluster.
 public struct AttributeID: MatterIdentifier {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
@@ -97,16 +103,19 @@ public struct AttributeID: MatterIdentifier {
     public static let clusterRevision: AttributeID = 0xfffd
 }
 
+/// A command, among those of its cluster.
 public struct CommandID: MatterIdentifier {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
 }
 
+/// An event, among those of its cluster.
 public struct EventID: MatterIdentifier {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
 }
 
+/// A kind of device, such as a dimmable light.
 public struct DeviceTypeID: MatterIdentifier {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }

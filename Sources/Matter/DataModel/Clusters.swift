@@ -11,16 +11,19 @@ public enum OnOff {
     /// After a power cut: 0 for off, 1 for on, 2 for the contrary of before, `nil` for the same as before.
     public static let startUpOnOff = Attribute<UInt8?>(id, 0x4003)
 
+    /// Turns it off.
     public struct Off: FieldlessCommand {
         public static let cluster = OnOff.id
         public static let id: CommandID = 0x00
         public init() {}
     }
+    /// Turns it on.
     public struct On: FieldlessCommand {
         public static let cluster = OnOff.id
         public static let id: CommandID = 0x01
         public init() {}
     }
+    /// Turns it off if it is on, and on if it is off.
     public struct Toggle: FieldlessCommand {
         public static let cluster = OnOff.id
         public static let id: CommandID = 0x02
@@ -124,6 +127,7 @@ public enum Groups {
         }
     }
 
+    /// Asks for the name of a group.
     public struct ViewGroup: ClusterCommand {
         public static let cluster = Groups.id
         public static let id: CommandID = 0x01
@@ -134,6 +138,7 @@ public enum Groups {
         public var tlv: TLVValue { .fields([0: group.tlv]) }
         public init(tlv: TLVValue) throws(TLVError) { group = try GroupID(tlv: tlv.field(0)) }
 
+        /// The name of the group, empty when the device keeps none.
         public struct Response: TLVConvertible {
             public var status: InteractionStatus
             public var group: GroupID
@@ -165,6 +170,7 @@ public enum Groups {
         public var tlv: TLVValue { .fields([0: groups.tlv]) }
         public init(tlv: TLVValue) throws(TLVError) { groups = try [GroupID](tlv: tlv.field(0)) }
 
+        /// The groups the endpoint is in, among those asked for.
         public struct Response: TLVConvertible {
             /// How many more groups there is room for, or `nil` when the device does not tell.
             public var capacity: UInt8?
@@ -182,6 +188,7 @@ public enum Groups {
         }
     }
 
+    /// Takes the endpoint out of a group.
     public struct RemoveGroup: ClusterCommand {
         public typealias Response = GroupResponse
         public static let cluster = Groups.id
@@ -194,6 +201,7 @@ public enum Groups {
         public init(tlv: TLVValue) throws(TLVError) { group = try GroupID(tlv: tlv.field(0)) }
     }
 
+    /// Takes the endpoint out of every group.
     public struct RemoveAllGroups: FieldlessCommand {
         public static let cluster = Groups.id
         public static let id: CommandID = 0x04
@@ -296,6 +304,7 @@ public enum LevelControl {
         }
     }
 
+    /// Which way the level goes.
     public enum Direction: UInt8, TLVConvertible {
         case up = 0
         case down = 1
@@ -429,6 +438,7 @@ public enum Identify {
     public static let identifyTime = Attribute<UInt16>(id, 0x0000)
     public static let identifyType = Attribute<UInt8>(id, 0x0001)
 
+    /// Makes the endpoint show itself for some seconds, or stop at 0.
     public struct Identify: ClusterCommand {
         public typealias Response = NoFields
         public static let cluster = Matter.Identify.id
@@ -483,6 +493,7 @@ public enum Descriptor {
     public static let clientClusters = Attribute<[ClusterID]>(id, 0x0002)
     public static let parts = Attribute<[EndpointID]>(id, 0x0003)
 
+    /// What an endpoint is, such as a dimmable light, and the revision of its definition.
     public struct DeviceType: TLVConvertible {
         public var id: DeviceTypeID
         public var revision: UInt16

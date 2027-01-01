@@ -7,7 +7,8 @@ conversation:
 - **a device**: make a program or an object that Matter controllers can use.
 
 Pure Swift on [swift-crypto](https://github.com/apple/swift-crypto) and
-[SwiftNIO](https://github.com/apple/swift-nio), without Foundation, for Linux as well as Apple platforms. It does not
+[SwiftNIO](https://github.com/apple/swift-nio), without Foundation, for Linux as well as Apple platforms. Pure means that
+every line here is Swift, and that other packages come from Apple or swiftlang only, some of which contain C. It does not
 wrap the C++ SDK, but it is tested against it, in both directions: see [Tests](#tests).
 
 > [!WARNING]

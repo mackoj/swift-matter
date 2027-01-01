@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Fixed: a command or a write too large for a message stopped the program. It throws `MatterError.protocolViolation`.
+
 ## 0.5.0 (2027-01-01)
 
 Lights with a color.
