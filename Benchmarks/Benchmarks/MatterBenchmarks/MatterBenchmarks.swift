@@ -18,11 +18,9 @@ private struct Home {
             configuration: configuration, endpoints: [.dimmableLight(id: 1)],
             attestation: MatterTestCredentials.deviceAttestation(), transport: network.transport(),
             discovery: network.discovery, storage: InMemoryStorage())
-        try await device.start()
-        controller = MatterController(
+        controller = await MatterController(
             authority: try FabricAuthority(vendorID: .test), transport: await network.transport(),
             discovery: network.discovery)
-        await controller.start()
         light = try await controller.commission(
             configuration.setupPayload, attestation: MatterTestCredentials.attestationPolicy)
     }

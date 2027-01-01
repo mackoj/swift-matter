@@ -1,11 +1,13 @@
 /// Adds Matter devices to a fabric and talks to them.
 ///
 /// ```swift
-/// let controller = MatterController(authority: authority, transport: transport, discovery: discovery)
-/// await controller.start()
+/// let controller = await MatterController(authority: authority, transport: transport, discovery: discovery)
 /// let light = try await controller.commission(code: "MT:…", attestation: policy)
 /// try await light.invoke(OnOff.Toggle(), endpoint: 1)
 /// ```
+///
+/// Create one when the app starts, and keep it: it works from then on, until ``stop()``. It also stops when nothing holds
+/// it anymore, and its nodes and their streams do.
 public actor MatterController {
     private struct SubscriptionKey: Hashable {
         var node: NodeID
@@ -34,27 +36,41 @@ public actor MatterController {
     /// How long to look for a node on the network.
     static let searchTimeout = Duration.seconds(45)
 
+    /// Creates a controller, which listens at once.
+    ///
+    /// - Parameters:
+    ///   - authority: the fabric.
+    ///   - transport: a transport of its own, which it closes in the end.
+    ///   - discovery: a discovery of its own, which it closes in the end.
+    ///   - sessionParameters: how long nodes should wait for this one.
     public init(
         authority: FabricAuthority, transport: any MatterTransport, discovery: any MatterDiscovery,
         sessionParameters: SessionParameters = SessionParameters()
-    ) {
+    ) async {
         self.authority = authority
         self.discovery = discovery
         layer = MessageLayer(transport: transport, parameters: sessionParameters)
-    }
-
-    /// Starts receiving. Call it first.
-    public func start() async {
         await layer.start { [weak self] exchange, message in await self?.handle(message, on: exchange) }
     }
 
-    /// Closes every session and ends every subscription. The controller can't be started again.
+    deinit {
+        guard !isStopped else { return }
+        Task { [layer, discovery] in
+            await layer.stop()
+            await discovery.close()
+        }
+    }
+
+    /// Closes the sessions and the sockets, and ends the subscriptions. Create another controller to begin again: this
+    /// one then throws ``NodeError/notRunning`` or ``CommissioningError/notRunning``.
     public func stop() async {
+        guard !isStopped else { return }
         isStopped = true
         for connection in connections.values { connection.cancel() }
         for subscription in subscriptions.values { subscription.feed.finish() }
         subscriptions = [:]
         await layer.stop()
+        await discovery.close()
     }
 
     /// A node already commissioned. Nothing is sent until it is used.
@@ -62,7 +78,19 @@ public actor MatterController {
 
     /// The devices around that wait to be commissioned, until the stream is dropped.
     public func commissionableNodes() async throws -> AsyncStream<CommissionableNode> {
-        try await discovery.commissionableNodes()
+        guard !isStopped else { throw NodeError.notRunning }
+        let nodes = try await discovery.commissionableNodes()
+        let (stream, continuation) = AsyncStream.makeStream(of: CommissionableNode.self)
+        let forwarding = Task {
+            for await node in nodes { continuation.yield(node) }
+            continuation.finish()
+        }
+        // The controller, and with it the search, lasts as long as the stream.
+        continuation.onTermination = { [self] _ in
+            forwarding.cancel()
+            _ = self
+        }
+        return stream
     }
 
     // MARK: Sessions

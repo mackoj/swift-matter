@@ -35,16 +35,15 @@ struct Home {
             configuration: configuration, endpoints: endpoints,
             attestation: MatterTestCredentials.deviceAttestation(), transport: await network.transport(port: port),
             discovery: network.discovery, storage: storage)
-        try await device.start()
         await keeper.keep(device)
         return device
     }
 
     func controller(port: UInt16 = 1) async throws -> MatterController {
-        let controller = MatterController(
+        let controller = await MatterController(
             authority: try FabricAuthority(vendorID: .test), transport: await network.transport(port: port),
             discovery: network.discovery, sessionParameters: fast)
-        await controller.start()
+        await keeper.keep(controller)
         return controller
     }
 }

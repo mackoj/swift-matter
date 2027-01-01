@@ -21,7 +21,7 @@ public struct MulticastDiscovery: MatterDiscovery {
     }
 
     /// Stops advertising and closes the sockets.
-    public nonisolated(nonsending) func shutdown() async { await dns.shutdown() }
+    public nonisolated(nonsending) func close() async { await dns.shutdown() }
 
     public nonisolated(nonsending) func advertise(_ advertisements: [MatterAdvertisement], port: UInt16) async throws {
         await dns.advertise(advertisements.map { Self.service($0, instance: instance, host: host, port: port) })

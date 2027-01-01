@@ -26,7 +26,6 @@ let device = try await MatterDevice(
     ],
     attestation: MatterTestCredentials.deviceAttestation(), transport: UDPTransport(port: UDPTransport.matterPort),
     discovery: MulticastDiscovery(), storage: FileStorage(url: URL(fileURLWithPath: CommandLine.arguments[1])))
-try await device.start()
 print("ready", configuration.setupPayload.qrCode ?? "")
 
 // Takes its leave of the network when it is told to stop.

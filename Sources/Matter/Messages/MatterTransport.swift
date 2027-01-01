@@ -25,6 +25,8 @@ public struct Datagram: Hashable, Sendable {
 }
 
 /// Carries datagrams, which may be lost, repeated or reordered. `MatterNIO` has one for UDP.
+///
+/// It belongs to the controller or the device that it is given to, which closes it in the end.
 public protocol MatterTransport: Sendable {
     /// The port others can reach this node at.
     var localPort: UInt16 { get }
@@ -36,6 +38,8 @@ public protocol MatterTransport: Sendable {
     ///
     /// By default it does nothing: a device then never hears those messages.
     func listen(to multicastHosts: Set<String>) async throws
+    /// Gives the port back, and ends ``datagrams``. Nothing is sent after it.
+    func close() async
 }
 
 extension MatterTransport {
@@ -77,6 +81,8 @@ public enum MatterAdvertisement: Hashable, Sendable {
 }
 
 /// Finds nodes and makes this one findable. `MatterNIO` has one for mDNS.
+///
+/// It belongs to the controller or the device that it is given to, which closes it in the end.
 public protocol MatterDiscovery: Sendable {
     /// Replaces what this node advertises, at `port`.
     func advertise(_ advertisements: [MatterAdvertisement], port: UInt16) async throws
@@ -84,4 +90,6 @@ public protocol MatterDiscovery: Sendable {
     func commissionableNodes() async throws -> AsyncStream<CommissionableNode>
     /// The addresses of a commissioned node, as they are found, until the stream is dropped.
     func addresses(of node: NodeID, compressedFabricID: UInt64) async throws -> AsyncStream<[PeerAddress]>
+    /// Stops advertising and searching, and lets go of the network.
+    func close() async
 }

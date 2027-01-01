@@ -11,6 +11,8 @@ public enum MatterError: Error, Hashable, Sendable {
     /// What a device's own command answers when it refuses, with the cluster's code if it has one. Throw an
     /// ``InteractionStatus`` when there is none.
     case status(InteractionStatus, clusterCode: UInt8?)
+    /// The device is stopped.
+    case notRunning
     /// This computer has no such address or network.
     case notFound
 }

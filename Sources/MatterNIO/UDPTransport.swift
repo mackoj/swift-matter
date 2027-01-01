@@ -102,7 +102,10 @@ public struct UDPTransport: MatterTransport {
     }
 
     /// Closes the socket.
-    public nonisolated(nonsending) func close() async throws { try await channel.close().get() }
+    public nonisolated(nonsending) func close() async {
+        // It only fails when the socket is closed already.
+        try? await channel.close().get()
+    }
 }
 
 /// The multicast addresses a socket listens to, on each interface.

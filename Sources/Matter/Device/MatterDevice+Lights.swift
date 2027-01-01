@@ -404,9 +404,8 @@ extension MatterDevice {
         let id = nextObserver
         nextObserver += 1
         colorObservers[id] = ColorObserver(endpoint: endpoint, last: color, continuation: continuation)
-        continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeColorObserver(id) }
-        }
+        // It holds the device for as long as someone listens.
+        continuation.onTermination = { _ in Task { await self.removeColorObserver(id) } }
         continuation.yield(color)
         return stream
     }
@@ -417,6 +416,7 @@ extension MatterDevice {
     ///
     /// A white that the light can't make becomes the nearest one it can.
     public func setColor(_ color: LightColor, endpoint: EndpointID) async throws {
+        try checkIsRunning()
         let attribute =
             switch color {
             case .hue: ColorControl.currentHue.id
