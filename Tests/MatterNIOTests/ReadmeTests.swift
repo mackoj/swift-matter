@@ -1,6 +1,7 @@
 import Matter
 import MatterNIO
 import MatterTestCredentials
+import MatterTesting
 import Testing
 
 /// The README's snippets. They compile here; those that need a network don't run.
@@ -112,6 +113,28 @@ private struct NoDiscovery: MatterDiscovery {
 }
 
 @Suite(.timeLimit(.minutes(1))) struct ReadmeTests {
+    @Test func aLightTurnsOn() async throws {
+        let network = InMemoryNetwork()
+        let configuration = DeviceConfiguration(
+            vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "0001",
+            uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+        let device = try await MatterDevice(
+            configuration: configuration, endpoints: [.onOffLight(id: 1)],
+            attestation: MatterTestCredentials.deviceAttestation(),
+            transport: network.transport(), discovery: network.discovery, storage: InMemoryStorage())
+        try await device.start()
+        let controller = MatterController(
+            authority: try FabricAuthority(vendorID: .test), transport: await network.transport(),
+            discovery: network.discovery)
+        await controller.start()
+
+        let light = try await controller.commission(
+            configuration.setupPayload(), attestation: MatterTestCredentials.attestationPolicy)
+        try await light.invoke(OnOff.On(), endpoint: 1)
+
+        #expect(await device.value(of: OnOff.onOff, endpoint: 1) == true)
+    }
+
     @Test func aClusterOfOnesOwnWorksFromAController() async throws {
         // Given
         var cluster = ClusterServer(id: Fan.id, revision: 1)

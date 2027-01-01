@@ -18,6 +18,8 @@ let package = Package(
         .library(name: "MatterNIO", targets: ["MatterNIO"]),
         // The Matter SDK's public test attestation certificates, for development only.
         .library(name: "MatterTestCredentials", targets: ["MatterTestCredentials"]),
+        // A network, a discovery and a storage in memory, to test an app without a device.
+        .library(name: "MatterTesting", targets: ["MatterTesting"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto", "4.0.0"..<"6.0.0"),
@@ -47,15 +49,18 @@ let package = Package(
             swiftSettings: strictSettings
         ),
         .target(name: "MatterTestCredentials", dependencies: ["Matter"], swiftSettings: strictSettings),
+        .target(name: "MatterTesting", dependencies: ["Matter"], swiftSettings: strictSettings),
         .testTarget(
             name: "MatterTests",
-            dependencies: ["Matter", "MatterTestCredentials", .product(name: "Crypto", package: "swift-crypto")],
+            dependencies: [
+                "Matter", "MatterTestCredentials", "MatterTesting", .product(name: "Crypto", package: "swift-crypto"),
+            ],
             swiftSettings: strictSettings
         ),
         .testTarget(
             name: "MatterNIOTests",
             dependencies: [
-                "Matter", "MatterNIO", "MatterTestCredentials",
+                "Matter", "MatterNIO", "MatterTestCredentials", "MatterTesting",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "MDNS", package: "swift-mdns"),
             ],

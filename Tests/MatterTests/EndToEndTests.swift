@@ -1,4 +1,5 @@
 import MatterTestCredentials
+import MatterTesting
 import Testing
 
 @testable import Matter
@@ -8,8 +9,8 @@ let policy = MatterTestCredentials.attestationPolicy
 
 /// A home in one process.
 struct Home {
-    let network = LoopbackNetwork()
-    let directory = LoopbackDirectory()
+    let network = InMemoryNetwork()
+    private let keeper = Keeper()
 
     static func configuration() -> DeviceConfiguration {
         var configuration = DeviceConfiguration(
@@ -21,23 +22,23 @@ struct Home {
 
     func device(
         port: UInt16 = 5540, endpoints: [DeviceEndpoint] = [.dimmableLight(id: 1), .temperatureSensor(id: 2)],
-        storage: MemoryStorage = MemoryStorage(), savesEventLog: Bool = false
+        storage: InMemoryStorage = InMemoryStorage(), savesEventLog: Bool = false
     ) async throws -> MatterDevice {
         var configuration = Self.configuration()
         configuration.savesEventLog = savesEventLog
         let device = try await MatterDevice(
             configuration: configuration, endpoints: endpoints,
             attestation: MatterTestCredentials.deviceAttestation(), transport: await network.transport(port: port),
-            discovery: LoopbackDiscovery(directory: directory), storage: storage)
+            discovery: network.discovery, storage: storage)
         try await device.start()
-        await directory.keep(device)
+        await keeper.keep(device)
         return device
     }
 
     func controller(port: UInt16 = 1) async throws -> MatterController {
         let controller = MatterController(
             authority: try FabricAuthority(vendorID: .test), transport: await network.transport(port: port),
-            discovery: LoopbackDiscovery(directory: directory), sessionParameters: fast)
+            discovery: network.discovery, sessionParameters: fast)
         await controller.start()
         return controller
     }
@@ -74,7 +75,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
 
         // The window is closed: only the operational name is left.
         #expect(
-            await home.directory.all()
+            await home.network.discovery.all
                 == [.operational(compressedFabricID: controller.authority.fabric.compressedID, nodeID: 42)])
     }
 
@@ -98,7 +99,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         let home = Home()
         _ = try await home.device()
         let controller = try await home.controller()
-        await home.network.setFault { $0 % 7 == 3 ? .lost : $0 % 5 == 1 ? .twice : .once }
+        await home.network.setDelivery { $0 % 7 == 3 ? .lost : $0 % 5 == 1 ? .twice : .once }
         let light = try await controller.commission(code: try code(), attestation: policy)
         #expect(try await light.read(BasicInformation.productName, endpoint: 0) == "Lamp")
     }
@@ -200,7 +201,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
     @Test func aRestartedDeviceKeepsItsPlace() async throws {
         // Given
         let home = Home()
-        let storage = MemoryStorage()
+        let storage = InMemoryStorage()
         let first = try await home.device(storage: storage)
         let light = try await home.controller().commission(code: try code(), attestation: policy)
         try await light.write(BasicInformation.nodeLabel, "Kitchen", endpoint: 0)

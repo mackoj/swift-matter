@@ -5,6 +5,7 @@ enum Budget {
         "Matter": ["Crypto", "CryptoExtras", "SPAKE2Plus"],
         "MatterNIO": ["Matter", "NIOCore", "NIOPosix", "MDNS", "MDNSNIO", "Darwin", "Glibc", "Musl"],
         "MatterTestCredentials": ["Matter"],
+        "MatterTesting": ["Matter"],
     ]
 
     /// The modules whose types may appear in a public signature.
@@ -14,5 +15,5 @@ enum Budget {
     static let owners: Set<String> = ["apple", "swiftlang", "mackoj"]
 
     /// How many public symbols the library has at most. Each one is a promise, so a greater number is a decision too.
-    static let publicSymbols = 840
+    static let publicSymbols = 860
 }

@@ -1,4 +1,5 @@
 import MatterTestCredentials
+import MatterTesting
 import Testing
 
 @testable import Matter
@@ -175,7 +176,7 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
         let home = Home()
         var devices: [MatterDevice] = []
         let controller = try await home.controller()
-        let groups = try await MatterGroups(controller: controller, storage: MemoryStorage())
+        let groups = try await MatterGroups(controller: controller, storage: InMemoryStorage())
         let kitchen = try await groups.create(name: "Kitchen")
         for port in [5540, 5541] as [UInt16] {
             let device = try await home.device(port: port, endpoints: [.onOffLight(id: 1), .plug(id: 2)])
@@ -200,7 +201,7 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
 
     /// A light in a group, and its controller.
     private func member(
-        of home: Home, storage: MemoryStorage = MemoryStorage()
+        of home: Home, storage: InMemoryStorage = InMemoryStorage()
     ) async throws -> (device: MatterDevice, node: MatterNode, groups: MatterGroups, group: MatterGroup) {
         let device = try await home.device()
         let controller = try await home.controller()
@@ -262,7 +263,7 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
     @Test func groupsOutliveRestarts() async throws {
         // Given
         let home = Home()
-        let (deviceStorage, groupStorage) = (MemoryStorage(), MemoryStorage())
+        let (deviceStorage, groupStorage) = (InMemoryStorage(), InMemoryStorage())
         let first = try await home.device(storage: deviceStorage)
         let controller = try await home.controller()
         let node = try await controller.commission(code: try code(), attestation: policy)
@@ -352,7 +353,7 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
         // Given
         let home = Home()
         let controller = try await home.controller()
-        let storage = MemoryStorage()
+        let storage = InMemoryStorage()
         let groups = try await MatterGroups(controller: controller, storage: storage)
         let group = try await groups.create(name: "")
         func saved() async throws -> UInt32 {

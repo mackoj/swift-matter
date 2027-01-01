@@ -1,3 +1,4 @@
+import MatterTesting
 import Testing
 
 @testable import Matter
@@ -129,7 +130,7 @@ private func records(_ reports: [EventReport]) throws -> [EventRecord] { try rep
     @Test func aFollowedEventComesOnceThroughARestart() async throws {
         // Given
         let home = Home()
-        let storage = MemoryStorage()
+        let storage = InMemoryStorage()
         let device = try await home.device(endpoints: [Button.endpoint], storage: storage, savesEventLog: true)
         let controller = try await home.controller()
         await controller.setReportMargin(.milliseconds(100))
@@ -157,7 +158,7 @@ private func records(_ reports: [EventReport]) throws -> [EventRecord] { try rep
     @Test(arguments: [false, true]) func theLogIsSavedWhenAsked(_ savesEventLog: Bool) async throws {
         // Given
         let home = Home()
-        let storage = MemoryStorage()
+        let storage = InMemoryStorage()
         let device = try await home.device(
             endpoints: [Button.endpoint], storage: storage, savesEventLog: savesEventLog)
         try await device.send(Button.Pressed(count: 1), endpoint: 1)
@@ -180,7 +181,7 @@ private func records(_ reports: [EventReport]) throws -> [EventRecord] { try rep
     @Test func theNumbersGrowWithoutASaveForEach() async throws {
         // Given
         let home = Home()
-        let storage = MemoryStorage()
+        let storage = InMemoryStorage()
         let device = try await home.device(endpoints: [Button.endpoint], storage: storage)
         let saved = await storage.bytes
 

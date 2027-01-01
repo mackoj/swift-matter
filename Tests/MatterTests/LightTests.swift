@@ -1,3 +1,4 @@
+import MatterTesting
 import Testing
 
 @testable import Matter
@@ -7,7 +8,7 @@ import Testing
     private let home = Home()
 
     private func light(
-        _ endpoint: DeviceEndpoint = .dimmableLight(id: 1, isOn: true), storage: MemoryStorage = MemoryStorage()
+        _ endpoint: DeviceEndpoint = .dimmableLight(id: 1, isOn: true), storage: InMemoryStorage = InMemoryStorage()
     ) async throws -> (device: MatterDevice, node: MatterNode) {
         let device = try await home.device(endpoints: [endpoint], storage: storage)
         let node = try await home.controller().commission(code: code(), attestation: policy)
@@ -144,7 +145,7 @@ import Testing
     @Test(arguments: [(0, true, false), (1, false, true), (2, true, false), (2, false, true), (nil, true, true)])
     func aLightStartsAsChosen(choice: UInt8?, before: Bool, after: Bool) async throws {
         // Given
-        let storage = MemoryStorage()
+        let storage = InMemoryStorage()
         let endpoint = DeviceEndpoint.dimmableLight(id: 1, isOn: before, level: 100)
         let (device, node) = try await light(endpoint, storage: storage)
         try await node.write(OnOff.startUpOnOff, choice, endpoint: 1)

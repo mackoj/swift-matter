@@ -165,6 +165,41 @@ handshake. What that takes is kept in memory only, so that the first connection 
 A device remembers its last 64 events, the most important ones longest. They are lost when it restarts, unless you set
 `configuration.savesEventLog = true`: each event is then a call to `storage.save`, which wears flash memory out.
 
+## Test your app
+
+`MatterTesting` puts both ends in one test, over a network in memory: no device, no socket and no waiting.
+
+```swift
+import Matter
+import MatterTestCredentials
+import MatterTesting
+import Testing
+
+@Test func aLightTurnsOn() async throws {
+    let network = InMemoryNetwork()
+    let configuration = DeviceConfiguration(
+        vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "0001",
+        uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+    let device = try await MatterDevice(
+        configuration: configuration, endpoints: [.onOffLight(id: 1)],
+        attestation: MatterTestCredentials.deviceAttestation(),
+        transport: network.transport(), discovery: network.discovery, storage: InMemoryStorage())
+    try await device.start()
+    let controller = MatterController(
+        authority: try FabricAuthority(vendorID: .test), transport: await network.transport(),
+        discovery: network.discovery)
+    await controller.start()
+
+    let light = try await controller.commission(
+        configuration.setupPayload(), attestation: MatterTestCredentials.attestationPolicy)
+    try await light.invoke(OnOff.On(), endpoint: 1)
+
+    #expect(await device.value(of: OnOff.onOff, endpoint: 1) == true)
+}
+```
+
+`network.setDelivery { _ in .lost }` cuts everyone off, to see what your app does when a device doesn't answer.
+
 ## What is not there
 
 | | |
@@ -184,6 +219,7 @@ A device remembers its last 64 events, the most important ones longest. They are
 | `Matter` | The protocol. No I/O: it takes a `MatterTransport`, a `MatterDiscovery` and a `MatterStorage`. |
 | `MatterNIO` | UDP and mDNS, on SwiftNIO. |
 | `MatterTestCredentials` | The SDK's public test certificates, for development. |
+| `MatterTesting` | A network, a discovery and a storage in memory, to test an app without a device. |
 
 Two parts of Matter are standards of their own, in packages of their own:
 [swift-spake2plus](https://github.com/mackoj/swift-spake2plus) and [swift-mdns](https://github.com/mackoj/swift-mdns).

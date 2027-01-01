@@ -1,3 +1,4 @@
+import MatterTesting
 import Testing
 
 @testable import Matter
@@ -87,7 +88,7 @@ import Testing
     private let home = Home()
 
     private func light(
-        _ endpoint: DeviceEndpoint = .colorLight(id: 1, isOn: true), storage: MemoryStorage = MemoryStorage()
+        _ endpoint: DeviceEndpoint = .colorLight(id: 1, isOn: true), storage: InMemoryStorage = InMemoryStorage()
     ) async throws -> (device: MatterDevice, node: MatterNode) {
         let device = try await home.device(endpoints: [endpoint], storage: storage)
         let node = try await home.controller().commission(code: code(), attestation: policy)
@@ -284,7 +285,7 @@ import Testing
         ] as [(UInt16?, LightColor)])
     func aLightStartsAsChosen(choice: UInt16?, color: LightColor) async throws {
         // Given
-        let storage = MemoryStorage()
+        let storage = InMemoryStorage()
         let (device, node) = try await light(storage: storage)
         try await node.invoke(ColorControl.MoveToHueAndSaturation(hue: 9, saturation: 90), endpoint: 1)
         try await node.write(ColorControl.startUpColorTemperatureMireds, choice, endpoint: 1)
