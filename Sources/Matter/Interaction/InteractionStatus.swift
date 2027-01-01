@@ -21,6 +21,7 @@ public struct InteractionStatus: RawRepresentable, Error, Hashable, Sendable, Cu
     public static let timeout = Self(rawValue: 0x94)
     public static let busy = Self(rawValue: 0x9c)
     public static let unsupportedCluster = Self(rawValue: 0xc3)
+    public static let unsupportedEvent = Self(rawValue: 0xc7)
     public static let needsTimedInteraction = Self(rawValue: 0xc6)
     public static let timedRequestMismatch = Self(rawValue: 0xc9)
     public static let failsafeRequired = Self(rawValue: 0xca)

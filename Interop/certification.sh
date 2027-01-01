@@ -15,6 +15,9 @@ count=0
 # Tells the scripts that no one is there to press a button or wait an hour, as in the SDK's own continuous integration.
 unattended=/tmp/unattended.pics
 echo "PICS_SDK_CI_ONLY=1" >$unattended
+# Declares what is optional: the Leave event.
+declared=/tmp/declared.pics
+echo "BINFO.S.E02=1" >$declared
 
 # Runs a script on a device that it commissions first: run <test> [<option>…]
 run() { run_uncommissioned "$1" "${commissioning[@]}" "${@:2}"; }
@@ -50,10 +53,10 @@ cd /root/python_testing/scripts/sdk || exit 1
 # TESTS
 
 # Access control. Left out:
-#   TC_ACE_1_2, TC_ACL_2_6, TC_ACL_2_8, TC_ACL_2_9: events.
 #   TC_ACE_1_6: group messages.
 #   TC_ACL_2_11: access restrictions, an optional feature.
 run TC_AccessChecker
+run TC_ACE_1_2
 run TC_ACE_1_3
 run TC_ACE_1_4 --endpoint 1 --int-arg PIXIT.ACE.APPENDPOINT:1 --int-arg PIXIT.ACE.APPDEVTYPEID:0x0101 \
     --string-arg PIXIT.ACE.APPCLUSTER:OnOff --string-arg PIXIT.ACE.APPATTRIBUTE:OnOff
@@ -62,13 +65,16 @@ run TC_ACL_2_2
 run TC_ACL_2_3 --endpoint 0
 run TC_ACL_2_4
 run TC_ACL_2_5 --endpoint 0
+run TC_ACL_2_6 --endpoint 0
 run TC_ACL_2_7 --endpoint 0
+run TC_ACL_2_8 --endpoint 0
+run TC_ACL_2_9 --endpoint 0
 run TC_ACL_2_10
 
 # Basic information. Left out:
-#   TC_BINFO_2_2: events.
 #   TC_BINFO_3_2: ConfigurationVersion, which is newer than the version of the specification the device follows.
 run TC_BINFO_2_1 --endpoint 0
+run TC_BINFO_2_2 --endpoint 0 --PICS $declared
 run TC_BINFO_3_1 --endpoint 0
 
 # Commissioning windows.
@@ -112,11 +118,10 @@ run TC_SC_4_1
 run TC_SC_4_3
 
 # The data model. Left out:
-#   TC_DeviceBasicComposition's test_TC_IDM_10_1: events.
 #   TC_DeviceConformance's test_TC_IDM_10_5: the light has no groups, and does not have every lighting feature.
 #   TC_TestAttrAvail: tests the test framework.
 run TC_DeviceBasicComposition --tests test_TC_DESC_2_1 test_TC_DESC_2_2 test_TC_DT_1_1 test_TC_IDM_11_1 \
-    test_TC_IDM_12_1 test_TC_PS_3_1 test_TC_SM_1_1 test_TC_SM_1_2
+    test_TC_IDM_12_1 test_TC_IDM_10_1 test_TC_PS_3_1 test_TC_SM_1_1 test_TC_SM_1_2
 run TC_DeviceConformance \
     --tests test_TC_DESC_2_3 test_TC_IDM_10_2 test_TC_IDM_10_3 test_TC_IDM_10_6 test_TC_IDM_14_1
 

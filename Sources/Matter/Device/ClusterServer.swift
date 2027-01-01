@@ -27,6 +27,11 @@ public struct CommandContext: Sendable {
     public func set<Value>(_ attribute: Attribute<Value>, to value: Value) async throws {
         try await device.set(attribute, to: value, endpoint: endpoint)
     }
+
+    /// Records an event of the same endpoint, and tells the subscribers.
+    public func send<Event: ClusterEvent>(_ event: Event) async throws {
+        try await device.send(event, endpoint: endpoint)
+    }
 }
 
 /// A cluster of a device's endpoint: its attributes and what its commands do.
@@ -57,12 +62,18 @@ public struct ClusterServer: Sendable {
         var perform: @Sendable (TLVValue, CommandContext) async throws -> TLVValue?
     }
 
+    struct EventServer: Sendable {
+        var priority: EventPriority
+        var readPrivilege: AccessPrivilege
+    }
+
     public let id: ClusterID
     public let revision: UInt16
     /// The cluster's feature map.
     public let features: UInt32
     var attributes: [AttributeID: AttributeServer] = [:]
     var commands: [CommandID: CommandServer] = [:]
+    var events: [EventID: EventServer] = [:]
 
     public init(id: ClusterID, revision: UInt16, features: UInt32 = 0) {
         self.id = id
@@ -109,6 +120,18 @@ public struct ClusterServer: Sendable {
             })
     }
 
+    /// Adds an event, for ``MatterDevice/send(_:endpoint:)``.
+    ///
+    /// Every fabric's clients can read it, given the privilege: it must not reveal what one fabric does to another.
+    ///
+    /// - Parameters:
+    ///   - event: one of this cluster's.
+    ///   - read: the privilege a client needs to read it.
+    public mutating func add<Event: ClusterEvent>(_ event: Event.Type, read: AccessPrivilege = .view) {
+        precondition(Event.cluster == id, "an event of another cluster")
+        add(Event.id, priority: Event.priority, read: read)
+    }
+
     // The system clusters are described with raw values.
 
     mutating func add(_ id: AttributeID, _ value: TLVValue, read: AccessPrivilege = .view) {
@@ -120,6 +143,10 @@ public struct ClusterServer: Sendable {
         computed: @escaping @Sendable (isolated MatterDevice, FabricIndex?) -> TLVValue
     ) {
         attributes[id] = AttributeServer(source: .computed(computed), readPrivilege: read, sensitiveFields: sensitive)
+    }
+
+    mutating func add(_ id: EventID, priority: EventPriority, read: AccessPrivilege = .view) {
+        events[id] = EventServer(priority: priority, readPrivilege: read)
     }
 
     mutating func on(

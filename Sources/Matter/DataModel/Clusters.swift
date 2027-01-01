@@ -167,4 +167,39 @@ public enum BasicInformation {
     public static let softwareVersion = Attribute<UInt32>(id, 0x0009)
     public static let softwareVersionString = Attribute<String>(id, 0x000a)
     public static let serialNumber = Attribute<String>(id, 0x000f)
+
+    /// The node started.
+    public struct StartUp: ClusterEvent {
+        public static let cluster = BasicInformation.id
+        public static let id: EventID = 0x00
+        public static let priority = EventPriority.critical
+        public var softwareVersion: UInt32
+
+        public init(softwareVersion: UInt32) { self.softwareVersion = softwareVersion }
+        public var tlv: TLVValue { .fields([0: softwareVersion.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) { softwareVersion = try tlv.field(0).unsigned() }
+    }
+
+    /// The node is about to stop.
+    public struct ShutDown: ClusterEvent {
+        public static let cluster = BasicInformation.id
+        public static let id: EventID = 0x01
+        public static let priority = EventPriority.critical
+
+        public init() {}
+        public var tlv: TLVValue { .structure([]) }
+        public init(tlv: TLVValue) {}
+    }
+
+    /// The node leaves a fabric.
+    public struct Leave: ClusterEvent {
+        public static let cluster = BasicInformation.id
+        public static let id: EventID = 0x02
+        public static let priority = EventPriority.info
+        public var fabric: FabricIndex
+
+        public init(fabric: FabricIndex) { self.fabric = fabric }
+        public var tlv: TLVValue { .fields([0: fabric.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) { fabric = try FabricIndex(tlv: tlv.field(0)) }
+    }
 }

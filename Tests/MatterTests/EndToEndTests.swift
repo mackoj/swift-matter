@@ -21,10 +21,12 @@ struct Home {
 
     func device(
         port: UInt16 = 5540, endpoints: [DeviceEndpoint] = [.dimmableLight(id: 1), .temperatureSensor(id: 2)],
-        storage: MemoryStorage = MemoryStorage()
+        storage: MemoryStorage = MemoryStorage(), savesEventLog: Bool = false
     ) async throws -> MatterDevice {
+        var configuration = Self.configuration()
+        configuration.savesEventLog = savesEventLog
         let device = try await MatterDevice(
-            configuration: Self.configuration(), endpoints: endpoints,
+            configuration: configuration, endpoints: endpoints,
             attestation: MatterTestCredentials.deviceAttestation(), transport: await network.transport(port: port),
             discovery: LoopbackDiscovery(directory: directory), storage: storage)
         try await device.start()

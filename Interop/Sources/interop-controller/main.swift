@@ -41,6 +41,10 @@ func run() async throws {
     try await light.invoke(OnOff.On(), endpoint: 1)
     try check(try await values.next() == true, "report of a change")
 
+    var starts = light.events(of: BasicInformation.StartUp.self, endpoint: 0).makeAsyncIterator()
+    try check(
+        try await starts.next()?.softwareVersion == light.read(BasicInformation.softwareVersion, endpoint: 0), "event")
+
     do {
         _ = try await light.read(OnOff.onOff, endpoint: 99)
         throw Failure(step: "refusal")
@@ -53,7 +57,20 @@ func run() async throws {
         TLVElement(tag: .context(1), value: .uint(1)), TLVElement(tag: .context(2), value: .uint(2)),
         TLVElement(tag: .context(3), value: .array([.uint(7)])), TLVElement(tag: .context(4), value: .null),
     ])
+    // The light tells of each entry that changes.
+    let accessChanges = EventPath(endpoint: 0, cluster: 0x001f, event: 0x0000)
+    let known = try await light.readEvents([accessChanges]).count
+    try check(known > 0, "read events")
+    var changes = light.updates(of: [], events: [accessChanges]).makeAsyncIterator()
+    guard case .events(let first)? = await changes.next(), first.count == known else {
+        throw Failure(step: "subscribe to events")
+    }
+    print("ok subscribe to events")
     try await light.write(list, entries + [viewer], endpoint: 0)
+    guard case .events(let news)? = await changes.next(), try news[0].result.get().fields[3] != nil else {
+        throw Failure(step: "report of an event")
+    }
+    print("ok report of an event")
     try check(try await light.read(list, endpoint: 0).count == entries.count + 1, "write a list")
 
     // A second controller joins with the one-time code, over a timed command.

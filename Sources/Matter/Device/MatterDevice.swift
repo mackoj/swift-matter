@@ -26,6 +26,9 @@ public struct DeviceConfiguration: Hashable, Sendable {
     /// How long a new device can be commissioned after it starts.
     public var commissioningTimeout = Duration.seconds(900)
     public var sessionParameters = SessionParameters()
+    /// Whether the event log survives a restart. Each event is then a save of the device's state, which wears flash
+    /// memory out: by default the log stays in memory.
+    public var savesEventLog = false
 
     public init(
         vendorID: VendorID, productID: ProductID, vendorName: String, productName: String, serialNumber: String,
@@ -94,6 +97,10 @@ public actor MatterDevice {
         var isActive = false
         var isReporting = false
         var changed: Set<AttributePath> = []
+        /// The first event that was not reported yet.
+        var nextEvent: UInt64
+        /// An urgent event waits to be reported.
+        var isUrgent = false
         var lastReport = ContinuousClock.now
         var timer: Task<Void, Never>?
     }
@@ -123,6 +130,7 @@ public actor MatterDevice {
     var endingSessions: Set<SessionKey> = []
     var subscriptions: [UInt32: Subscription] = [:]
     let startTime = ContinuousClock.now
+    var eventLog = EventLog()
     private var observers: [Int: (path: AttributePath, continuation: AsyncStream<TLVValue>.Continuation)] = [:]
     private var nextObserver = 0
     private var identifying: [EndpointID: Task<Void, Never>] = [:]
@@ -172,6 +180,9 @@ public actor MatterDevice {
     /// ``DeviceConfiguration/commissioningTimeout``.
     public func start() async throws {
         guard !isStarted else { return }
+        record(BasicInformation.StartUp(softwareVersion: configuration.softwareVersion))
+        // Why it started is unknown.
+        record(.fields([0: .uint(0)]), at: Self.bootReasonPath)
         isStarted = true
         await layer.start { [weak self] exchange, message in await self?.handle(message, on: exchange) }
         try await save()
@@ -183,6 +194,11 @@ public actor MatterDevice {
 
     /// Closes the sessions and stops advertising. The device can't be started again.
     public func stop() async {
+        if isStarted {
+            record(BasicInformation.ShutDown())
+            await reportLast(BasicInformation.ShutDown.self) { _ in true }
+            if configuration.savesEventLog { try? await save() }
+        }
         window?.timer?.cancel()
         failSafe?.timer?.cancel()
         for id in subscriptions.keys { subscriptions[id]?.timer?.cancel() }
@@ -219,8 +235,15 @@ public actor MatterDevice {
                 }
             }
         }
+        eventLog.forgetEverything()
         await layer.closeSessions { _ in true }
         try await save()
+    }
+
+    /// Time since the device started.
+    var uptimeMilliseconds: UInt64 {
+        let (seconds, attoseconds) = (ContinuousClock.now - startTime).components
+        return UInt64(seconds) * 1000 + UInt64(attoseconds / 1_000_000_000_000_000)
     }
 
     // MARK: Attributes
@@ -304,6 +327,49 @@ public actor MatterDevice {
         }
     }
 
+    // MARK: Events
+
+    static let bootReasonPath = EventPath(endpoint: 0, cluster: 0x0033, event: 0x0003)
+
+    /// Records that something happened, and tells the subscribers. Throws when the endpoint does not have the event, and
+    /// when its fields are longer than 900 bytes.
+    ///
+    /// The device remembers 64 events, and forgets the oldest of the least important first. See
+    /// ``DeviceConfiguration/savesEventLog`` to keep them through a restart.
+    public func send<Event: ClusterEvent>(_ event: Event, endpoint: EndpointID) async throws {
+        let path = EventPath(Event.self, endpoint: endpoint)
+        guard server(at: path) != nil else { throw InteractionStatus.unsupportedEvent }
+        let fields = event.tlv
+        guard fields.encoded().count <= EventLog.maximumFieldsSize else { throw InteractionStatus.resourceExhausted }
+        record(fields, at: path)
+        if configuration.savesEventLog { try await save() }
+    }
+
+    /// Records an event of endpoint 0.
+    func record<Event: ClusterEvent>(_ event: Event) {
+        record(event.tlv, at: EventPath(Event.self, endpoint: 0))
+    }
+
+    /// - Parameter fabric: set for an event that only this fabric may know of.
+    func record(_ fields: TLVValue, at path: EventPath, fabric: FabricIndex? = nil) {
+        guard let server = server(at: path) else { return }
+        eventLog.append(path, fields, priority: server.priority, uptime: uptimeMilliseconds, fabric: fabric)
+        if isStarted, eventLog.needsReserve { Task { try? await save() } }
+        guard let entry = eventLog.entries.last else { return }
+        for (id, subscription) in subscriptions
+        where subscription.request.events.contains(where: { $0.isUrgent && $0.covers(path) })
+            && canRead(entry, peer: subscription.peer)
+        {
+            subscriptions[id]?.isUrgent = true
+            scheduleReport(id)
+        }
+    }
+
+    func server(at path: EventPath) -> ClusterServer.EventServer? {
+        guard let endpoint = path.endpoint, let cluster = path.cluster, let event = path.event else { return nil }
+        return self.cluster(cluster, on: endpoint)?.events[event]
+    }
+
     func cluster(_ id: ClusterID, on endpoint: EndpointID) -> ClusterServer? {
         endpoints[endpoint]?.clusters.first { $0.id == id }
     }
@@ -373,7 +439,8 @@ public actor MatterDevice {
             2: .array(settings.map { .fields([0: $0.key.tlv(), 1: $0.value]) }),
             3: .array(
                 groupKeySets.flatMap { fabric, sets in sets.values.map { .fields([0: fabric.tlv, 1: $0]) } }),
-            4: rebootCount.tlv, 5: lastFabricIndex.tlv,
+            4: rebootCount.tlv, 5: lastFabricIndex.tlv, 6: eventLog.reserveNumbers().tlv,
+            7: configuration.savesEventLog ? .array(eventLog.entries.map(\.tlv)) : nil,
         ]).encoded()
         let previous = saving
         let storage = storage
@@ -402,6 +469,11 @@ public actor MatterDevice {
             rebootCount = try tlv.field(4).unsigned()
             // Version 0.1.0 did not keep it.
             lastFabricIndex = try tlv[5]?.unsigned() ?? fabrics.map(\.index.rawValue).max() ?? 0
+            let events = configuration.savesEventLog ? try tlv[7]?.elements() ?? [] : []
+            eventLog = EventLog(
+                // An event that an update removed is dropped.
+                entries: try events.map { try EventLog.Entry(tlv: $0) }.filter { server(at: $0.record.path) != nil },
+                nextNumber: try tlv[6]?.unsigned() ?? 0)
         } catch {
             throw MatterError.invalidState
         }

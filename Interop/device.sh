@@ -41,6 +41,9 @@ check "descriptor" "PartsList: 2 entries" descriptor read parts-list 1 0
 check "wildcard" "ClusterRevision" any read-by-id 0xFFFFFFFF 0xFFFFFFFF 1 0xFFFF
 check "write" "status=0x0|Status=0x0|SUCCESS|Success" basicinformation write node-label Swift 1 0
 check "read back" "NodeLabel: Swift" basicinformation read node-label 1 0
+check "event" "SoftwareVersion: 1" basicinformation read-event start-up 1 0
+check "wildcard event" "BootReason" any read-event-by-id 0xFFFFFFFF 0xFFFFFFFF 1 0xFFFF
+check "event refusal" "UNSUPPORTED_EVENT|0xc7" any read-event-by-id 0x0028 0x0009 1 0
 check "refusal" "UNSUPPORTED_ENDPOINT|0x7f" onoff on 1 9
 check "open a window" "Manual pairing code" pairing open-commissioning-window 1 1 200 1000 3841
 

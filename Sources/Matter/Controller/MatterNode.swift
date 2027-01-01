@@ -2,6 +2,8 @@
 public enum NodeUpdate: Hashable, Sendable {
     /// Every value at first and after each reconnection, then those that changed.
     case reports([AttributeReport])
+    /// The events the node remembers at first, then each new one. They are not repeated after a reconnection.
+    case events([EventReport])
     /// The node stopped answering. The controller keeps trying.
     case unreachable
 }
@@ -42,6 +44,16 @@ public struct MatterNode: Sendable {
         try await use(retries: true) { try await $0.read(paths) }
     }
 
+    /// Reads the events a node remembers, oldest first. A path without an endpoint, a cluster or an event reads all of
+    /// them.
+    ///
+    /// - Parameters:
+    ///   - paths: what to read, nine paths at most to suit any node.
+    ///   - first: the number of the first event wanted, such as the one after the last you have.
+    public func readEvents(_ paths: [EventPath], from first: UInt64 = 0) async throws -> [EventReport] {
+        try await use(retries: true) { try await $0.readEvents(paths, from: first) }
+    }
+
     /// Writes an attribute.
     public func write<Value>(_ attribute: Attribute<Value>, _ value: Value, endpoint: EndpointID) async throws {
         try await use(retries: false) {
@@ -62,19 +74,23 @@ public struct MatterNode: Sendable {
         try await use(retries: false) { try await $0.invoke(path, fields: fields, isTimed: isTimed) }
     }
 
-    /// Follows attributes, through disconnections, until the stream is dropped or the controller stops.
+    /// Follows attributes and events, through disconnections, until the stream is dropped or the controller stops.
     ///
     /// - Parameters:
-    ///   - paths: what to follow, three paths at most to suit any node.
+    ///   - paths: the attributes to follow, three paths at most to suit any node, events included.
+    ///   - events: the events to follow.
+    ///   - firstEvent: the number of the first event wanted, such as the one after the last you have.
     ///   - minInterval: seconds during which the node groups changes.
     ///   - maxInterval: seconds within which the node shows that it is alive. A lost node is noticed after that.
     public func updates(
-        of paths: [AttributePath], minInterval: UInt16 = 0, maxInterval: UInt16 = 60
+        of paths: [AttributePath], events: [EventPath] = [], from firstEvent: UInt64 = 0, minInterval: UInt16 = 0,
+        maxInterval: UInt16 = 60
     ) -> AsyncStream<NodeUpdate> {
         let (stream, continuation) = AsyncStream.makeStream(of: NodeUpdate.self)
         let task = Task { [controller, id] in
             await controller.follow(
-                paths, of: id, minInterval: minInterval, maxInterval: maxInterval, continuation)
+                ReadRequest(paths: paths, events: events, firstEvent: firstEvent), of: id, minInterval: minInterval,
+                maxInterval: maxInterval, continuation)
         }
         continuation.onTermination = { _ in task.cancel() }
         return stream
@@ -90,6 +106,31 @@ public struct MatterNode: Sendable {
             do {
                 for await case .reports(let reports) in updates {
                     for report in reports { continuation.yield(try report.value()) }
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// Follows one kind of event: those the node remembers, then each new one. Throws when the node refuses to tell them.
+    public func events<Event: ClusterEvent>(
+        of event: Event.Type, endpoint: EndpointID
+    ) -> AsyncThrowingStream<Event, any Error> {
+        let updates = updates(of: [], events: [EventPath(event, endpoint: endpoint)])
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: Event.self)
+        let task = Task {
+            do {
+                for await case .events(let reports) in updates {
+                    for report in reports {
+                        switch report.result {
+                        case .success(let record): continuation.yield(try record.value())
+                        case .failure(let status): throw MatterError.status(status, clusterCode: nil)
+                        }
+                    }
                 }
                 continuation.finish()
             } catch {
