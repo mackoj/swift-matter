@@ -87,9 +87,11 @@ public struct InMemoryTransport: MatterTransport {
         self.datagrams = datagrams
     }
 
-    public func send(_ datagram: Datagram) async throws { await network.deliver(datagram, from: address) }
+    public nonisolated(nonsending) func send(_ datagram: Datagram) async throws {
+        await network.deliver(datagram, from: address)
+    }
 
-    public func listen(to multicastHosts: Set<String>) async throws {
+    public nonisolated(nonsending) func listen(to multicastHosts: Set<String>) async throws {
         await network.listen(address, to: multicastHosts)
     }
 }

@@ -20,17 +20,17 @@ public struct CommandContext: Sendable {
     let session: SessionKey?
 
     /// The value of an attribute of the same endpoint, or `nil` when the endpoint does not have it.
-    public func value<Value>(of attribute: Attribute<Value>) async -> Value? {
+    public nonisolated(nonsending) func value<Value>(of attribute: Attribute<Value>) async -> Value? {
         await device.value(of: attribute, endpoint: endpoint)
     }
 
     /// Changes an attribute of the same endpoint, and tells the subscribers.
-    public func set<Value>(_ attribute: Attribute<Value>, to value: Value) async throws {
+    public nonisolated(nonsending) func set<Value>(_ attribute: Attribute<Value>, to value: Value) async throws {
         try await device.set(attribute, to: value, endpoint: endpoint)
     }
 
     /// Records an event of the same endpoint, and tells the subscribers.
-    public func send<Event: ClusterEvent>(_ event: Event) async throws {
+    public nonisolated(nonsending) func send<Event: ClusterEvent>(_ event: Event) async throws {
         try await device.send(event, endpoint: endpoint)
     }
 }

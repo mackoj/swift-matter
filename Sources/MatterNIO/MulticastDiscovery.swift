@@ -21,19 +21,21 @@ public struct MulticastDiscovery: MatterDiscovery {
     }
 
     /// Stops advertising and closes the sockets.
-    public func shutdown() async { await dns.shutdown() }
+    public nonisolated(nonsending) func shutdown() async { await dns.shutdown() }
 
-    public func advertise(_ advertisements: [MatterAdvertisement], port: UInt16) async throws {
+    public nonisolated(nonsending) func advertise(_ advertisements: [MatterAdvertisement], port: UInt16) async throws {
         await dns.advertise(advertisements.map { Self.service($0, instance: instance, host: host, port: port) })
     }
 
-    public func commissionableNodes() async throws -> AsyncStream<CommissionableNode> {
+    public nonisolated(nonsending) func commissionableNodes() async throws -> AsyncStream<CommissionableNode> {
         // Nodes that advertise without an open window don't have this subtype.
         let found = await dns.browse(Self.commissionableType, subtype: "_CM")
         return Self.map(found) { Self.node($0.service.txt, addresses: Self.addresses($0)) }
     }
 
-    public func addresses(of node: NodeID, compressedFabricID: UInt64) async throws -> AsyncStream<[PeerAddress]> {
+    public nonisolated(nonsending) func addresses(
+        of node: NodeID, compressedFabricID: UInt64
+    ) async throws -> AsyncStream<[PeerAddress]> {
         let name = Self.instanceName(of: node, compressedFabricID: compressedFabricID)
         return Self.map(await dns.resolve(instance: name, type: Self.operationalType)) {
             let addresses = Self.addresses($0)
