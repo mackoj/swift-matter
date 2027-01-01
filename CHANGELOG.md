@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `MatterTesting` is a new product: a network, a discovery and a storage in memory, to test an app without a device.
+
 Fixed: a command or a write too large for a message stopped the program. It throws `MatterError.protocolViolation`.
 
 ## 0.5.0 (2027-01-01)

@@ -1,0 +1,4 @@
+{
+  "mallocCountTotal" : { "max" : 540000, "min" : 0 },
+  "wallClock" : { "max" : 470000000, "min" : 0 }
+}

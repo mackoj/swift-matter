@@ -1,3 +1,4 @@
+import MatterTesting
 import Testing
 
 @testable import Matter
@@ -377,7 +378,7 @@ extension MatterDevice {
     @Test func aNewFabricGetsANewIndex() async throws {
         // Given
         let home = Home()
-        let storage = MemoryStorage()
+        let storage = InMemoryStorage()
         let device = try await home.device(storage: storage)
         _ = try await administrator(home)
         try await device.removeFabric(1, keeping: nil)

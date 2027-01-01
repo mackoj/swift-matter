@@ -19,10 +19,12 @@ Run these before handing back a code change; each must pass.
 | Compilation | 0 errors, debug and release; warnings are errors | `swift build --build-tests` and `swift build -c release` |
 | Behaviour | 0 failing tests, on macOS and Linux | `swift test` |
 | Interoperability | 0 failures in both directions | `Interop/run.sh` when a change touches messages, sessions, certificates, clusters or discovery |
-| Formatting | 0 lint findings, with swift-format 6.3 | `swift-format lint --strict --parallel --recursive Sources Tests Package.swift Interop/Sources Interop/Package.swift Architecture/Tests Architecture/Package.swift` |
+| Formatting | 0 lint findings, with swift-format 6.3 | `swift-format lint --strict --parallel --recursive Sources Tests Package.swift Interop/Sources Interop/Package.swift Architecture/Tests Architecture/Package.swift Benchmarks/Benchmarks Benchmarks/Package.swift` |
 | Public API | 0 breaking changes against the base branch, unless intended and called out in the pull request | `swift package diagnose-api-breaking-changes main` |
 | Workflows and YAML | 0 findings | `actionlint`, `zizmor .github/workflows` and `yamllint --strict .` |
 | Architecture rules | 0 findings from the rules in `docs/architecture-rules.md`, and the rules document up to date | `swift test --package-path Architecture` (macOS) |
+| Time and memory | 0 budgets of `Benchmarks/Thresholds` exceeded | `swift package benchmark thresholds check` in `Benchmarks/` (macOS) when a change touches messages, sessions or interactions |
+| Size | a stripped controller stays under the budget | `Benchmarks/size.sh` (macOS) before a release |
 | Dependency budget | `Matter` imports only swift-crypto and swift-spake2plus; `MatterNIO` adds SwiftNIO and swift-mdns; no Foundation in `Sources/` | the architecture rules, with `Budget.swift` |
 
 ## Pure Swift

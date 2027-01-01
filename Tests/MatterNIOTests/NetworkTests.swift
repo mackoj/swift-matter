@@ -2,15 +2,10 @@ import MDNS
 import Matter
 import MatterTestCredentials
 import NIOCore
+import MatterTesting
 import Testing
 
 @testable import MatterNIO
-
-private actor MemoryStorage: MatterStorage {
-    private var bytes: [UInt8]?
-    func load() -> [UInt8]? { bytes }
-    func save(_ bytes: [UInt8]) { self.bytes = bytes }
-}
 
 /// `::1` only where the host has IPv6, which containers often lack.
 private let loopbacks: [String] = {
@@ -115,7 +110,7 @@ private let loopbacks: [String] = {
         let device = try await MatterDevice(
             configuration: configuration, endpoints: [.onOffLight(id: 1)],
             attestation: MatterTestCredentials.deviceAttestation(), transport: socket, discovery: NoDiscovery(),
-            storage: MemoryStorage())
+            storage: InMemoryStorage())
         try await device.start()
         let controller = MatterController(
             authority: try FabricAuthority(vendorID: .test), transport: try await UDPTransport(),

@@ -1,3 +1,4 @@
+import MatterTesting
 import Testing
 
 @testable import Matter
@@ -51,7 +52,7 @@ private let fast = SessionParameters(idleInterval: 20, activeInterval: 20)
 
 /// Two message layers and a way to open sessions between them.
 private struct Pair {
-    let network = LoopbackNetwork()
+    let network = InMemoryNetwork()
     let client: MessageLayer
     let server: MessageLayer
     let serverAddress = PeerAddress(host: "::1", port: 2)
@@ -360,7 +361,7 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
         let pair = await Pair()
         await pair.serve(verifier: try PasscodeVerifier(passcode: 20_202_021))
         let session = try await PASE.initiate(to: pair.serverAddress, passcode: 20_202_021, on: pair.client)
-        await pair.network.setFault { $0 % 3 == 0 ? .lost : $0 % 3 == 1 ? .twice : .once }
+        await pair.network.setDelivery { $0 % 3 == 0 ? .lost : $0 % 3 == 1 ? .twice : .once }
 
         // Then
         for value in 0..<20 as Range<UInt8> { #expect(try await pair.echo([value], on: session) == [value]) }
@@ -370,7 +371,7 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
         // Given
         let pair = await Pair()
         await pair.serve(verifier: try PasscodeVerifier(passcode: 20_202_021))
-        await pair.network.setFault { $0 % 4 == 1 ? .lost : .once }
+        await pair.network.setDelivery { $0 % 4 == 1 ? .lost : .once }
 
         // Then
         let session = try await PASE.initiate(to: pair.serverAddress, passcode: 20_202_021, on: pair.client)
@@ -382,7 +383,7 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
         let pair = await Pair()
         await pair.serve(verifier: try PasscodeVerifier(passcode: 20_202_021))
         let session = try await PASE.initiate(to: pair.serverAddress, passcode: 20_202_021, on: pair.client)
-        await pair.network.setFault { _ in .lost }
+        await pair.network.setDelivery { _ in .lost }
 
         // Then
         await #expect(throws: MatterError.timeout) { try await pair.echo([1], on: session) }
