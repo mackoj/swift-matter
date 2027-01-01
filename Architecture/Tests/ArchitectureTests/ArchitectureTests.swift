@@ -15,11 +15,7 @@ struct ArchitectureTests {
     }
 
     @Test func libraryNeverCrashes() throws {
-        // These describe a device. The next version makes them impossible or throws:
-        // https://github.com/mackoj/swift-matter/issues/11
-        expectNone(
-            Detect.crashes(in: try Self.sources()), rule: .libraryNeverCrashes,
-            baseline: ["ClusterServer.swift", "MatterDevice.swift"])
+        expectNone(Detect.crashes(in: try Self.sources()), rule: .libraryNeverCrashes)
     }
 
     @Test func consumerOwnsTheLifetime() throws {

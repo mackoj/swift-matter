@@ -20,7 +20,7 @@ import Testing
 /// A command that tells whether it was encoded on the main queue.
 private struct Probe: ClusterCommand {
     typealias Response = NoFields
-    static let cluster = OnOff.id
+    typealias Cluster = OnOff
     static let id = OnOff.On.id
     let encodings: AsyncStream<Bool>.Continuation
 

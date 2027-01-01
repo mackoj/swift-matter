@@ -1,3 +1,14 @@
+enum GeneralCommissioning: Cluster {
+    static let id: ClusterID = 0x0030
+    static let breadcrumb = Attribute<UInt64>(0x0000)
+    static let locationCapability = Attribute<UInt8>(0x0003)
+}
+
+enum OperationalCredentials: Cluster {
+    static let id: ClusterID = 0x003e
+    static let currentFabricIndex = Attribute<FabricIndex>(0x0005)
+}
+
 /// The steps a commissioner takes over a session opened with the setup code (section 5.5).
 struct Commissioning {
     let client: InteractionClient
@@ -5,8 +16,8 @@ struct Commissioning {
 
     init(client: InteractionClient) { self.client = client }
 
-    private static let general: ClusterID = 0x0030
-    private static let credentials: ClusterID = 0x003e
+    private static let general = GeneralCommissioning.id
+    private static let credentials = OperationalCredentials.id
 
     private func invoke(_ cluster: ClusterID, _ command: CommandID, _ fields: TLVValue) async throws -> TLVValue? {
         try await client.invoke(
@@ -30,14 +41,14 @@ struct Commissioning {
             try await invoke(Self.general, 0x00, .fields([0: .uint(120), 1: .uint(0)])), step: "ArmFailSafe")
         isArmed = true
 
-        let capabilities = Attribute<UInt8>(Self.general, 0x0003)
+        let capabilities = GeneralCommissioning.locationCapability
         let reports = try await client.read([
             AttributePath(BasicInformation.vendorID, endpoint: 0),
             AttributePath(BasicInformation.productID, endpoint: 0),
             AttributePath(capabilities, endpoint: 0),
         ])
         // The reports come in any order.
-        func value<T>(of attribute: Attribute<T>) throws -> T {
+        func value<C: Cluster, T>(of attribute: Attribute<C, T>) throws -> T {
             guard let report = reports.first(where: { $0.path == AttributePath(attribute, endpoint: 0) }) else {
                 throw MatterError.protocolViolation("missing attribute")
             }

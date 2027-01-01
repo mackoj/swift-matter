@@ -52,6 +52,17 @@ public struct DeviceConfiguration: Hashable, Sendable {
     }
 }
 
+/// What is wrong with the endpoints given to a ``MatterDevice``.
+@nonexhaustive
+public enum DeviceDescriptionError: Error, Hashable, Sendable {
+    /// Two endpoints have this number, or one has 0, which is the device itself.
+    case endpointUsedTwice(EndpointID)
+    /// An endpoint has two clusters of a kind, or a Descriptor, which the library adds.
+    case clusterUsedTwice(ClusterID, endpoint: EndpointID)
+    /// A light can't make these whites: mireds go from 1 to 65 279.
+    case invalidWhites(ClosedRange<UInt16>)
+}
+
 /// A Matter device: it can be commissioned by any controller, answers its reads and commands, and reports its changes.
 ///
 /// Keep a reference to it: it answers for as long as it exists.
@@ -159,6 +170,8 @@ public actor MatterDevice {
     static let accessControlPath = AttributePath(endpoint: 0, cluster: 0x001f, attribute: 0x0000)
 
     /// Restores the device from `storage`. Call ``start()`` to make it reachable.
+    ///
+    /// Throws a ``DeviceDescriptionError`` when the endpoints contradict each other.
     public init(
         configuration: DeviceConfiguration, endpoints: [DeviceEndpoint], attestation: DeviceAttestation,
         transport: any MatterTransport, discovery: any MatterDiscovery, storage: any MatterStorage
@@ -174,12 +187,23 @@ public actor MatterDevice {
 
         var all: [EndpointID: DeviceEndpoint] = [:]
         for endpoint in [Self.rootEndpoint(configuration, others: endpoints)] + endpoints {
-            precondition(all[endpoint.id] == nil, "two endpoints with the same identifier")
-            all[endpoint.id] = endpoint
+            guard all.updateValue(endpoint, forKey: endpoint.id) == nil else {
+                throw DeviceDescriptionError.endpointUsedTwice(endpoint.id)
+            }
+            var clusters: Set<ClusterID> = [Descriptor.id]
+            for cluster in endpoint.clusters {
+                if let problem = cluster.problem { throw problem }
+                guard clusters.insert(cluster.id).inserted else {
+                    throw DeviceDescriptionError.clusterUsedTwice(cluster.id, endpoint: endpoint.id)
+                }
+            }
         }
-        for id in all.keys { all[id]!.clusters.append(Self.descriptor(of: id, in: all)) }
-        self.endpoints = all
-        for endpoint in all.values {
+        self.endpoints = all.mapValues { endpoint in
+            var endpoint = endpoint
+            endpoint.clusters.append(Self.descriptor(of: endpoint.id, in: all))
+            return endpoint
+        }
+        for endpoint in self.endpoints.values {
             for cluster in endpoint.clusters {
                 versions[AttributePath(endpoint: endpoint.id, cluster: cluster.id)] = .random(in: 0 ... .max)
                 for (id, attribute) in cluster.attributes {
@@ -277,14 +301,16 @@ public actor MatterDevice {
     // MARK: Attributes
 
     /// The value of an attribute, or `nil` when the endpoint does not have it.
-    public func value<Value>(of attribute: Attribute<Value>, endpoint: EndpointID) -> Value? {
+    public func value<C: Cluster, Value>(of attribute: Attribute<C, Value>, endpoint: EndpointID) -> Value? {
         values[AttributePath(attribute, endpoint: endpoint)].flatMap { try? Value(tlv: $0) }
     }
 
     /// Changes an attribute, and tells the subscribers. Throws when the endpoint does not have it.
     ///
     /// A light turned on or off this way, as with a button, does what it does for a command.
-    public func set<Value>(_ attribute: Attribute<Value>, to value: Value, endpoint: EndpointID) async throws {
+    public func set<C: Cluster, Value>(
+        _ attribute: Attribute<C, Value>, to value: Value, endpoint: EndpointID
+    ) async throws {
         let path = AttributePath(attribute, endpoint: endpoint)
         guard values[path] != nil else { throw InteractionStatus.unsupportedAttribute }
         if path.cluster == OnOff.id, path.attribute == OnOff.onOff.id, let isOn = value as? Bool {
@@ -301,7 +327,8 @@ public actor MatterDevice {
     /// The values of an attribute: the present one, then each new one, whether a client or the app changes it.
     ///
     /// The stream ends when the device stops, and at once when the endpoint does not have the attribute.
-    public func values<Value>(of attribute: Attribute<Value>, endpoint: EndpointID) -> AsyncStream<Value> {
+    public func values<C: Cluster, Value>(of attribute: Attribute<C, Value>, endpoint: EndpointID) -> AsyncStream<Value>
+    {
         let path = AttributePath(attribute, endpoint: endpoint)
         let (raw, continuation) = AsyncStream.makeStream(of: TLVValue.self)
         if let value = values[path] {
@@ -328,7 +355,7 @@ public actor MatterDevice {
 
     private func removeObserver(_ id: Int) { observers[id] = nil }
 
-    func toggle(_ attribute: Attribute<Bool>, endpoint: EndpointID) async throws {
+    func toggle<C: Cluster>(_ attribute: Attribute<C, Bool>, endpoint: EndpointID) async throws {
         try await set(attribute, to: !(value(of: attribute, endpoint: endpoint) ?? false), endpoint: endpoint)
     }
 

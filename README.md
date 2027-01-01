@@ -124,17 +124,22 @@ There are endpoints ready for lights, white or in color, plugs, and temperature,
 described the same way, whether the cluster is in the specification or yours:
 
 ```swift
-enum Fan {
+enum Fan: Cluster {
     static let id: ClusterID = 0xfff1_fc00
-    static let speed = Attribute<UInt8>(id, 0x0000)
+    static let speed = Attribute<UInt8>(0x0000)
+
+    struct Features: ClusterFeatures {
+        let rawValue: UInt32
+        static let multiSpeed = Self(rawValue: 1 << 0)
+    }
 
     struct Boost: FieldlessCommand {
-        static let cluster = Fan.id
+        typealias Cluster = Fan
         static let id: CommandID = 0x00
     }
 
     struct Jammed: ClusterEvent {
-        static let cluster = Fan.id
+        typealias Cluster = Fan
         static let id: EventID = 0x00
         static let priority = EventPriority.critical
         var speed: UInt8
@@ -145,18 +150,23 @@ enum Fan {
     }
 }
 
-var cluster = ClusterServer(id: Fan.id, revision: 1)
-cluster.add(Fan.speed, 0, write: .operate, isPersistent: true, accepts: { $0 <= 10 })
-cluster.on(Fan.Boost.self) { _, context in
-    try await context.set(Fan.speed, to: 10)
-    return NoFields()
+let server = ClusterServer(Fan.self, revision: 1, features: [.multiSpeed]) { cluster in
+    cluster.add(Fan.speed, 0, write: .operate, isPersistent: true, accepts: { $0 <= 10 })
+    cluster.on(Fan.Boost.self) { _, context in
+        try await context.set(Fan.speed, to: 10)
+        return NoFields()
+    }
+    cluster.add(Fan.Jammed.self)
 }
-cluster.add(Fan.Jammed.self)
 let fan = DeviceEndpoint(
-    id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), cluster])
+    id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), server])
 ```
 
-A controller uses `Fan.speed`, `Fan.Boost` and `Fan.Jammed` like the built-in ones. The device tells of an event with
+Only what belongs to `Fan` can be added: anything else doesn't compile. Two endpoints with one number, or two clusters of a
+kind, make `MatterDevice.init` throw a `DeviceDescriptionError`.
+
+A controller uses `Fan.speed`, `Fan.Boost` and `Fan.Jammed` like the built-in ones, and asks for the features with
+`light.read(Fan.featureMap, endpoint: 1).contains(.multiSpeed)`. The device tells of an event with
 `try await device.send(Fan.Jammed(speed: 10), endpoint: 1)`.
 
 A node that comes back to one it knows resumes their last session, without the certificates and signatures of a full
@@ -230,7 +240,7 @@ Two parts of Matter are standards of their own, in packages of their own:
 .package(url: "https://github.com/mackoj/swift-matter", from: "0.5.0")
 ```
 
-Swift 6.2 or later; macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, Linux.
+Swift 6.2.3 or later; macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, Linux.
 
 ## Tests
 

@@ -4,10 +4,10 @@ import Testing
 
 @testable import Matter
 
-private let keyManagement: ClusterID = 0x003f
-private let groupKeyMap = Attribute<[TLVValue]>(keyManagement, 0x0000)
-private let groupTable = Attribute<[TLVValue]>(keyManagement, 0x0001)
-private let accessControlList = Attribute<[TLVValue]>(0x001f, 0x0000)
+private let keyManagement = GroupKeyManagement.id
+private let groupKeyMap = GroupKeyManagement.groupKeyMap
+private let groupTable = GroupKeyManagement.groupTable
+private let accessControlList = AccessControl.list
 
 /// Waits for a state that a message without an answer brings.
 func eventually(_ condition: () async throws -> Bool) async throws -> Bool {

@@ -16,7 +16,7 @@ extension MatterDevice {
 @Suite(.serialized, .timeLimit(.minutes(1))) struct ConformanceTests {
     private static let general: ClusterID = 0x0030
     private static let credentials: ClusterID = 0x003e
-    private static let accessControlList = Attribute<[TLVValue]>(0x001f, 0x0000)
+    private static let accessControlList = AccessControl.list
 
     /// A session opened with the setup code, before the device has a fabric.
     private func newcomer(_ home: Home) async throws -> (client: InteractionClient, controller: MatterController) {
@@ -83,7 +83,7 @@ extension MatterDevice {
         try await commissioning.join(controller.authority, as: 42, policy: policy)
 
         // Then
-        let roots = Attribute<[TLVValue]>(Self.credentials, 0x0004)
+        let roots = OperationalCredentials.Attribute<[TLVValue]>(0x0004)
         #expect(
             try await client.read([AttributePath(roots, endpoint: 0)])[0].value(as: [TLVValue].self)
                 == [.bytes(controller.authority.fabric.root.encoded)])
@@ -307,7 +307,7 @@ extension MatterDevice {
         let home = Home()
         _ = try await home.device()
         let client = try await administrator(home)
-        let path = AttributePath(Attribute<Bool>(0x0031, 0x0004), endpoint: 0)
+        let path = AttributePath(endpoint: 0, cluster: 0x0031, attribute: 0x0004)
         #expect(await status { try await client.write(.bool(true), to: path) } == .success)
         #expect(await status { try await client.write(.bool(false), to: path) } == .invalidAction)
     }

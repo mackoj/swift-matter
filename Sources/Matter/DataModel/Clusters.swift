@@ -1,31 +1,45 @@
 /// On/Off (application cluster specification, section 1.5).
-public enum OnOff {
+public enum OnOff: Cluster {
     public static let id: ClusterID = 0x0006
-    public static let onOff = Attribute<Bool>(id, 0x0000)
+
+    /// What a device can have of this cluster.
+    public struct Features: ClusterFeatures {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+        /// The light can turn off by itself, and start as its owner chose.
+        public static let lighting = Self(rawValue: 1 << 0)
+        /// The device looks off when it is, panel and all.
+        public static let deadFrontBehavior = Self(rawValue: 1 << 1)
+        /// It can only be turned off from a distance.
+        public static let offOnly = Self(rawValue: 1 << 2)
+    }
+
+    public static let onOff = Attribute<Bool>(0x0000)
     /// Whether the next ``OffWithEffect`` stores the scene.
-    public static let globalSceneControl = Attribute<Bool>(id, 0x4000)
+    public static let globalSceneControl = Attribute<Bool>(0x4000)
     /// Tenths of a second until the light turns off, or 0 for never.
-    public static let onTime = Attribute<UInt16>(id, 0x4001)
+    public static let onTime = Attribute<UInt16>(0x4001)
     /// Tenths of a second during which ``OnWithTimedOff`` leaves the light off.
-    public static let offWaitTime = Attribute<UInt16>(id, 0x4002)
+    public static let offWaitTime = Attribute<UInt16>(0x4002)
     /// After a power cut: 0 for off, 1 for on, 2 for the contrary of before, `nil` for the same as before.
-    public static let startUpOnOff = Attribute<UInt8?>(id, 0x4003)
+    public static let startUpOnOff = Attribute<UInt8?>(0x4003)
 
     /// Turns it off.
     public struct Off: FieldlessCommand {
-        public static let cluster = OnOff.id
+        public typealias Cluster = OnOff
         public static let id: CommandID = 0x00
         public init() {}
     }
     /// Turns it on.
     public struct On: FieldlessCommand {
-        public static let cluster = OnOff.id
+        public typealias Cluster = OnOff
         public static let id: CommandID = 0x01
         public init() {}
     }
     /// Turns it off if it is on, and on if it is off.
     public struct Toggle: FieldlessCommand {
-        public static let cluster = OnOff.id
+        public typealias Cluster = OnOff
         public static let id: CommandID = 0x02
         public init() {}
     }
@@ -33,7 +47,7 @@ public enum OnOff {
     /// Turns the light off, in a way of its own if it has one.
     public struct OffWithEffect: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = OnOff.id
+        public typealias Cluster = OnOff
         public static let id: CommandID = 0x40
         /// 0 to fade, 1 to brighten first, as a light bulb that dies.
         public var effect: UInt8
@@ -52,7 +66,7 @@ public enum OnOff {
 
     /// Turns the light on as it was before ``OffWithEffect``.
     public struct OnWithRecallGlobalScene: FieldlessCommand {
-        public static let cluster = OnOff.id
+        public typealias Cluster = OnOff
         public static let id: CommandID = 0x41
         public init() {}
     }
@@ -60,7 +74,7 @@ public enum OnOff {
     /// Turns the light on for a while, as a presence sensor does.
     public struct OnWithTimedOff: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = OnOff.id
+        public typealias Cluster = OnOff
         public static let id: CommandID = 0x42
         /// Does nothing to a light that is off.
         public var onlyWhenOn: Bool
@@ -85,10 +99,20 @@ public enum OnOff {
 
 /// Groups (application cluster specification, section 1.3): the groups an endpoint is in. `MatterGroups` does all it takes
 /// to command one.
-public enum Groups {
+public enum Groups: Cluster {
     public static let id: ClusterID = 0x0004
+
+    /// What a device can have of this cluster.
+    public struct Features: ClusterFeatures {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+        /// The device keeps the names of its groups.
+        public static let groupNames = Self(rawValue: 1 << 0)
+    }
+
     /// Bit 7 is set when the device keeps the names.
-    public static let nameSupport = Attribute<UInt8>(id, 0x0000)
+    public static let nameSupport = Attribute<UInt8>(0x0000)
 
     /// The answer about one group.
     public struct GroupResponse: TLVConvertible {
@@ -109,7 +133,7 @@ public enum Groups {
     /// Adds the endpoint to a group, whose key the device must have.
     public struct AddGroup: ClusterCommand {
         public typealias Response = GroupResponse
-        public static let cluster = Groups.id
+        public typealias Cluster = Groups
         public static let id: CommandID = 0x00
         public static let responseID: CommandID? = 0x00
         public var group: GroupID
@@ -129,7 +153,7 @@ public enum Groups {
 
     /// Asks for the name of a group.
     public struct ViewGroup: ClusterCommand {
-        public static let cluster = Groups.id
+        public typealias Cluster = Groups
         public static let id: CommandID = 0x01
         public static let responseID: CommandID? = 0x01
         public var group: GroupID
@@ -160,7 +184,7 @@ public enum Groups {
 
     /// Asks which of some groups the endpoint is in.
     public struct GetGroupMembership: ClusterCommand {
-        public static let cluster = Groups.id
+        public typealias Cluster = Groups
         public static let id: CommandID = 0x02
         public static let responseID: CommandID? = 0x02
         /// Empty for every group.
@@ -191,7 +215,7 @@ public enum Groups {
     /// Takes the endpoint out of a group.
     public struct RemoveGroup: ClusterCommand {
         public typealias Response = GroupResponse
-        public static let cluster = Groups.id
+        public typealias Cluster = Groups
         public static let id: CommandID = 0x03
         public static let responseID: CommandID? = 0x03
         public var group: GroupID
@@ -203,7 +227,7 @@ public enum Groups {
 
     /// Takes the endpoint out of every group.
     public struct RemoveAllGroups: FieldlessCommand {
-        public static let cluster = Groups.id
+        public typealias Cluster = Groups
         public static let id: CommandID = 0x04
         public init() {}
     }
@@ -211,7 +235,7 @@ public enum Groups {
     /// Adds the endpoint to a group if it is showing which one it is.
     public struct AddGroupIfIdentifying: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = Groups.id
+        public typealias Cluster = Groups
         public static let id: CommandID = 0x05
         public var group: GroupID
         /// 16 bytes at most.
@@ -246,18 +270,32 @@ struct OptionsChange {
 }
 
 /// Level Control (application cluster specification, section 1.6): a light's brightness, from 1 to 254.
-public enum LevelControl {
+public enum LevelControl: Cluster {
     public static let id: ClusterID = 0x0008
-    public static let currentLevel = Attribute<UInt8?>(id, 0x0000)
+
+    /// What a device can have of this cluster.
+    public struct Features: ClusterFeatures {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+        /// The level depends on whether the device is on.
+        public static let onOff = Self(rawValue: 1 << 0)
+        /// The level is a brightness, from 1 to 254.
+        public static let lighting = Self(rawValue: 1 << 1)
+        /// The level can be a frequency.
+        public static let frequency = Self(rawValue: 1 << 2)
+    }
+
+    public static let currentLevel = Attribute<UInt8?>(0x0000)
     /// Tenths of a second until the end of the change under way.
-    public static let remainingTime = Attribute<UInt16>(id, 0x0001)
-    public static let minLevel = Attribute<UInt8>(id, 0x0002)
-    public static let maxLevel = Attribute<UInt8>(id, 0x0003)
-    public static let options = Attribute<UInt8>(id, 0x000f)
+    public static let remainingTime = Attribute<UInt16>(0x0001)
+    public static let minLevel = Attribute<UInt8>(0x0002)
+    public static let maxLevel = Attribute<UInt8>(0x0003)
+    public static let options = Attribute<UInt8>(0x000f)
     /// The level of a light that turns on, or `nil` for the same as before.
-    public static let onLevel = Attribute<UInt8?>(id, 0x0011)
+    public static let onLevel = Attribute<UInt8?>(0x0011)
     /// The level after a power cut, 0 for the lowest, or `nil` for the same as before.
-    public static let startUpCurrentLevel = Attribute<UInt8?>(id, 0x4000)
+    public static let startUpCurrentLevel = Attribute<UInt8?>(0x4000)
 
     /// The fields that every movement shares.
     private static func fields(_ first: UInt8, _ transition: UInt16?) -> TLVValue {
@@ -267,7 +305,7 @@ public enum LevelControl {
     /// Changes the level of a light that is on.
     public struct MoveToLevel: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = LevelControl.id
+        public typealias Cluster = LevelControl
         public static let id: CommandID = 0x00
         public var level: UInt8
         /// Tenths of a second, or `nil` for the device's own pace.
@@ -287,7 +325,7 @@ public enum LevelControl {
     /// Changes the level, and turns the light on, or off at the lowest level.
     public struct MoveToLevelWithOnOff: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = LevelControl.id
+        public typealias Cluster = LevelControl
         public static let id: CommandID = 0x04
         public var level: UInt8
         /// Tenths of a second, or `nil` for the device's own pace.
@@ -319,7 +357,7 @@ public enum LevelControl {
     /// Changes the level of a light that is on until it ends or ``Stop``.
     public struct Move: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = LevelControl.id
+        public typealias Cluster = LevelControl
         public static let id: CommandID = 0x01
         public var direction: Direction
         /// Levels a second, from 1, or `nil` for the device's own pace.
@@ -339,7 +377,7 @@ public enum LevelControl {
     /// Changes the level of a light that is on by some amount.
     public struct Step: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = LevelControl.id
+        public typealias Cluster = LevelControl
         public static let id: CommandID = 0x02
         public var direction: Direction
         /// From 1.
@@ -365,7 +403,7 @@ public enum LevelControl {
     /// Leaves the light as bright as it is.
     public struct Stop: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = LevelControl.id
+        public typealias Cluster = LevelControl
         public static let id: CommandID = 0x03
 
         public init() {}
@@ -376,7 +414,7 @@ public enum LevelControl {
     /// Changes the level and turns the light on, or off at the lowest level, until it ends or ``StopWithOnOff``.
     public struct MoveWithOnOff: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = LevelControl.id
+        public typealias Cluster = LevelControl
         public static let id: CommandID = 0x05
         public var direction: Direction
         /// Levels a second, from 1, or `nil` for the device's own pace.
@@ -396,7 +434,7 @@ public enum LevelControl {
     /// Changes the level and turns the light on, or off at the lowest level, by some amount.
     public struct StepWithOnOff: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = LevelControl.id
+        public typealias Cluster = LevelControl
         public static let id: CommandID = 0x06
         public var direction: Direction
         /// From 1.
@@ -422,7 +460,7 @@ public enum LevelControl {
     /// Leaves the light as bright as it is, even one that is off.
     public struct StopWithOnOff: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = LevelControl.id
+        public typealias Cluster = LevelControl
         public static let id: CommandID = 0x07
 
         public init() {}
@@ -432,16 +470,16 @@ public enum LevelControl {
 }
 
 /// Identify (application cluster specification, section 1.2): the device shows which one it is.
-public enum Identify {
+public enum Identify: Cluster {
     public static let id: ClusterID = 0x0003
     /// Seconds left.
-    public static let identifyTime = Attribute<UInt16>(id, 0x0000)
-    public static let identifyType = Attribute<UInt8>(id, 0x0001)
+    public static let identifyTime = Attribute<UInt16>(0x0000)
+    public static let identifyType = Attribute<UInt8>(0x0001)
 
     /// Makes the endpoint show itself for some seconds, or stop at 0.
     public struct Identify: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = Matter.Identify.id
+        public typealias Cluster = Matter.Identify
         public static let id: CommandID = 0x00
         /// Seconds. Zero stops.
         public var time: UInt16
@@ -453,45 +491,85 @@ public enum Identify {
 }
 
 /// Temperature Measurement (application cluster specification, section 2.3), in hundredths of a degree Celsius.
-public enum TemperatureMeasurement {
+public enum TemperatureMeasurement: Cluster {
     public static let id: ClusterID = 0x0402
     /// `nil` while unknown.
-    public static let measuredValue = Attribute<Int16?>(id, 0x0000)
-    public static let minMeasuredValue = Attribute<Int16?>(id, 0x0001)
-    public static let maxMeasuredValue = Attribute<Int16?>(id, 0x0002)
+    public static let measuredValue = Attribute<Int16?>(0x0000)
+    public static let minMeasuredValue = Attribute<Int16?>(0x0001)
+    public static let maxMeasuredValue = Attribute<Int16?>(0x0002)
 }
 
 /// Relative Humidity Measurement (application cluster specification, section 2.6), in hundredths of a percent.
-public enum HumidityMeasurement {
+public enum HumidityMeasurement: Cluster {
     public static let id: ClusterID = 0x0405
     /// `nil` while unknown.
-    public static let measuredValue = Attribute<UInt16?>(id, 0x0000)
-    public static let minMeasuredValue = Attribute<UInt16?>(id, 0x0001)
-    public static let maxMeasuredValue = Attribute<UInt16?>(id, 0x0002)
+    public static let measuredValue = Attribute<UInt16?>(0x0000)
+    public static let minMeasuredValue = Attribute<UInt16?>(0x0001)
+    public static let maxMeasuredValue = Attribute<UInt16?>(0x0002)
 }
 
 /// Boolean State (application cluster specification, section 1.7): for a contact sensor, `true` is closed.
-public enum BooleanState {
+public enum BooleanState: Cluster {
     public static let id: ClusterID = 0x0045
-    public static let stateValue = Attribute<Bool>(id, 0x0000)
+
+    /// What a device can have of this cluster.
+    public struct Features: ClusterFeatures {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+        /// The device sends an event for each change.
+        public static let changeEvent = Self(rawValue: 1 << 0)
+    }
+
+    public static let stateValue = Attribute<Bool>(0x0000)
 }
 
 /// Occupancy Sensing (application cluster specification, section 2.7).
-public enum OccupancySensing {
+public enum OccupancySensing: Cluster {
     public static let id: ClusterID = 0x0406
+
+    /// What a device can have of this cluster.
+    public struct Features: ClusterFeatures {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+        public static let other = Self(rawValue: 1 << 0)
+        public static let passiveInfrared = Self(rawValue: 1 << 1)
+        public static let ultrasonic = Self(rawValue: 1 << 2)
+        public static let physicalContact = Self(rawValue: 1 << 3)
+        public static let activeInfrared = Self(rawValue: 1 << 4)
+        public static let radar = Self(rawValue: 1 << 5)
+        public static let rfSensing = Self(rawValue: 1 << 6)
+        public static let vision = Self(rawValue: 1 << 7)
+        /// The device tells how likely a presence is soon.
+        public static let prediction = Self(rawValue: 1 << 8)
+        /// The device sends an event for each change.
+        public static let occupancyEvent = Self(rawValue: 1 << 9)
+    }
+
     /// Bit 0 is set while someone is there.
-    public static let occupancy = Attribute<UInt8>(id, 0x0000)
-    public static let occupancySensorType = Attribute<UInt8>(id, 0x0001)
-    public static let occupancySensorTypeBitmap = Attribute<UInt8>(id, 0x0002)
+    public static let occupancy = Attribute<UInt8>(0x0000)
+    public static let occupancySensorType = Attribute<UInt8>(0x0001)
+    public static let occupancySensorTypeBitmap = Attribute<UInt8>(0x0002)
 }
 
 /// Descriptor (core specification, section 9.5): what an endpoint is made of.
-public enum Descriptor {
+public enum Descriptor: Cluster {
     public static let id: ClusterID = 0x001d
-    public static let deviceTypes = Attribute<[DeviceType]>(id, 0x0000)
-    public static let serverClusters = Attribute<[ClusterID]>(id, 0x0001)
-    public static let clientClusters = Attribute<[ClusterID]>(id, 0x0002)
-    public static let parts = Attribute<[EndpointID]>(id, 0x0003)
+
+    /// What a device can have of this cluster.
+    public struct Features: ClusterFeatures {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+        /// The device tells its alike endpoints apart with tags.
+        public static let tagList = Self(rawValue: 1 << 0)
+    }
+
+    public static let deviceTypes = Attribute<[DeviceType]>(0x0000)
+    public static let serverClusters = Attribute<[ClusterID]>(0x0001)
+    public static let clientClusters = Attribute<[ClusterID]>(0x0002)
+    public static let parts = Attribute<[EndpointID]>(0x0003)
 
     /// What an endpoint is, such as a dimmable light, and the revision of its definition.
     public struct DeviceType: TLVConvertible {
@@ -511,24 +589,24 @@ public enum Descriptor {
 }
 
 /// Basic Information (core specification, section 11.1).
-public enum BasicInformation {
+public enum BasicInformation: Cluster {
     public static let id: ClusterID = 0x0028
-    public static let vendorName = Attribute<String>(id, 0x0001)
-    public static let vendorID = Attribute<VendorID>(id, 0x0002)
-    public static let productName = Attribute<String>(id, 0x0003)
-    public static let productID = Attribute<ProductID>(id, 0x0004)
+    public static let vendorName = Attribute<String>(0x0001)
+    public static let vendorID = Attribute<VendorID>(0x0002)
+    public static let productName = Attribute<String>(0x0003)
+    public static let productID = Attribute<ProductID>(0x0004)
     /// The user's name for the node.
-    public static let nodeLabel = Attribute<String>(id, 0x0005)
+    public static let nodeLabel = Attribute<String>(0x0005)
     /// A country code, or `XX`.
-    public static let location = Attribute<String>(id, 0x0006)
-    public static let hardwareVersion = Attribute<UInt16>(id, 0x0007)
-    public static let softwareVersion = Attribute<UInt32>(id, 0x0009)
-    public static let softwareVersionString = Attribute<String>(id, 0x000a)
-    public static let serialNumber = Attribute<String>(id, 0x000f)
+    public static let location = Attribute<String>(0x0006)
+    public static let hardwareVersion = Attribute<UInt16>(0x0007)
+    public static let softwareVersion = Attribute<UInt32>(0x0009)
+    public static let softwareVersionString = Attribute<String>(0x000a)
+    public static let serialNumber = Attribute<String>(0x000f)
 
     /// The node started.
     public struct StartUp: ClusterEvent {
-        public static let cluster = BasicInformation.id
+        public typealias Cluster = BasicInformation
         public static let id: EventID = 0x00
         public static let priority = EventPriority.critical
         public var softwareVersion: UInt32
@@ -540,7 +618,7 @@ public enum BasicInformation {
 
     /// The node is about to stop.
     public struct ShutDown: ClusterEvent {
-        public static let cluster = BasicInformation.id
+        public typealias Cluster = BasicInformation
         public static let id: EventID = 0x01
         public static let priority = EventPriority.critical
 
@@ -551,7 +629,7 @@ public enum BasicInformation {
 
     /// The node leaves a fabric.
     public struct Leave: ClusterEvent {
-        public static let cluster = BasicInformation.id
+        public typealias Cluster = BasicInformation
         public static let id: EventID = 0x02
         public static let priority = EventPriority.info
         public var fabric: FabricIndex

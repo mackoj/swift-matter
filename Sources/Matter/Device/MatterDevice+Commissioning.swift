@@ -29,13 +29,13 @@ private let maximumFabrics = 5
 /// The clusters of endpoint 0.
 extension MatterDevice {
     static func descriptor(of id: EndpointID, in endpoints: [EndpointID: DeviceEndpoint]) -> ClusterServer {
-        var cluster = ClusterServer(id: Descriptor.id, revision: 2)
+        var cluster = ClusterServer.Builder<Descriptor>(revision: 2)
         cluster.add(Descriptor.deviceTypes, endpoints[id]?.deviceTypes ?? [])
         cluster.add(
             Descriptor.serverClusters, ((endpoints[id]?.clusters.map(\.id) ?? []) + [Descriptor.id]).sorted())
         cluster.add(Descriptor.clientClusters, [])
         cluster.add(Descriptor.parts, id == 0 ? endpoints.keys.filter { $0 != 0 }.sorted() : [])
-        return cluster
+        return cluster.server
     }
 
     /// - Parameter others: the device's other endpoints.
@@ -73,9 +73,9 @@ extension MatterDevice {
     }
 
     private static func basicInformation(_ configuration: DeviceConfiguration) -> ClusterServer {
-        var cluster = ClusterServer(id: BasicInformation.id, revision: 4)
+        var cluster = ClusterServer.Builder<BasicInformation>(revision: 4)
         // Data model revision 18 and specification 1.4.
-        cluster.add(0x0000, .uint(18))
+        cluster.server.add(0x0000, .uint(18))
         cluster.add(BasicInformation.vendorName, configuration.vendorName)
         cluster.add(BasicInformation.vendorID, configuration.vendorID)
         cluster.add(BasicInformation.productName, configuration.productName)
@@ -85,41 +85,41 @@ extension MatterDevice {
         cluster.add(
             BasicInformation.location, "XX", write: .administer, isPersistent: true, accepts: { $0.utf8.count == 2 })
         cluster.add(BasicInformation.hardwareVersion, configuration.hardwareVersion)
-        cluster.add(0x0008, .string(configuration.hardwareVersionName))
+        cluster.server.add(0x0008, .string(configuration.hardwareVersionName))
         cluster.add(BasicInformation.softwareVersion, configuration.softwareVersion)
         cluster.add(BasicInformation.softwareVersionString, configuration.softwareVersionName)
         cluster.add(BasicInformation.serialNumber, configuration.serialNumber)
-        cluster.add(0x0012, .string(configuration.uniqueID))
+        cluster.server.add(0x0012, .string(configuration.uniqueID))
         // Three sessions and three subscriptions per fabric, the least a device may offer.
-        cluster.add(0x0013, .fields([0: .uint(3), 1: .uint(3)]))
-        cluster.add(0x0015, .uint(0x0104_0000))
-        cluster.add(0x0016, .uint(1))
+        cluster.server.add(0x0013, .fields([0: .uint(3), 1: .uint(3)]))
+        cluster.server.add(0x0015, .uint(0x0104_0000))
+        cluster.server.add(0x0016, .uint(1))
         cluster.add(BasicInformation.StartUp.self)
         cluster.add(BasicInformation.ShutDown.self)
         cluster.add(BasicInformation.Leave.self)
-        return cluster
+        return cluster.server
     }
 
     private static func generalCommissioning() -> ClusterServer {
-        var cluster = ClusterServer(id: 0x0030, revision: 2)
-        cluster.add(Attribute<UInt64>(0x0030, 0x0000), 0, write: .administer)
+        var cluster = ClusterServer.Builder<GeneralCommissioning>(revision: 2)
+        cluster.add(GeneralCommissioning.breadcrumb, 0, write: .administer)
         // A fail-safe lasts 60 seconds by default and 900 in all.
-        cluster.add(0x0001, .fields([0: .uint(60), 1: .uint(900)]))
-        cluster.add(0x0002, .uint(0))
+        cluster.server.add(0x0001, .fields([0: .uint(60), 1: .uint(900)]))
+        cluster.server.add(0x0002, .uint(0))
         // Indoor and outdoor.
-        cluster.add(0x0003, .uint(2))
-        cluster.add(0x0004, .bool(true))
-        cluster.on(0x00, response: 0x01) { fields, context in
+        cluster.server.add(0x0003, .uint(2))
+        cluster.server.add(0x0004, .bool(true))
+        cluster.server.on(0x00, response: 0x01) { fields, context in
             try await context.device.armFailSafe(
                 seconds: fields.field(0).unsigned(), breadcrumb: fields.field(1), context: context)
         }
-        cluster.on(0x02, response: 0x03) { fields, context in
+        cluster.server.on(0x02, response: 0x03) { fields, context in
             try await context.device.setRegulatoryConfiguration(fields)
         }
-        cluster.on(0x04, response: 0x05, isFabricScoped: true) { _, context in
+        cluster.server.on(0x04, response: 0x05, isFabricScoped: true) { _, context in
             try await context.device.completeCommissioning(context)
         }
-        return cluster
+        return cluster.server
     }
 
     /// The device is on the network already, by means the library does not manage: it says it has an Ethernet link.

@@ -201,7 +201,7 @@ import Testing
 /// MoveToLevel with fields of our choice.
 private struct Raw: ClusterCommand {
     typealias Response = NoFields
-    static let cluster = LevelControl.id
+    typealias Cluster = LevelControl
     static let id: CommandID = 0x00
     var tlv: TLVValue
 }

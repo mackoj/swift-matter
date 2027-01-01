@@ -16,7 +16,7 @@ public struct EventPath: Hashable, Sendable {
     }
 
     public init<Event: ClusterEvent>(_ event: Event.Type, endpoint: EndpointID? = nil) {
-        self.init(endpoint: endpoint, cluster: Event.cluster, event: Event.id)
+        self.init(endpoint: endpoint, cluster: Event.Cluster.id, event: Event.id)
     }
 
     var tlv: TLVValue {

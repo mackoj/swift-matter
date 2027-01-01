@@ -78,17 +78,22 @@ private func beAColorLight(device: MatterDevice, lamp: Lamp) async throws {
     try await device.setColor(.temperature(mireds: 370), endpoint: 1)
 }
 
-private enum Fan {
+private enum Fan: Cluster {
     static let id: ClusterID = 0xfff1_fc00
-    static let speed = Attribute<UInt8>(id, 0x0000)
+    static let speed = Attribute<UInt8>(0x0000)
+
+    struct Features: ClusterFeatures {
+        let rawValue: UInt32
+        static let multiSpeed = Self(rawValue: 1 << 0)
+    }
 
     struct Boost: FieldlessCommand {
-        static let cluster = Fan.id
+        typealias Cluster = Fan
         static let id: CommandID = 0x00
     }
 
     struct Jammed: ClusterEvent {
-        static let cluster = Fan.id
+        typealias Cluster = Fan
         static let id: EventID = 0x00
         static let priority = EventPriority.critical
         var speed: UInt8
@@ -137,15 +142,16 @@ private struct NoDiscovery: MatterDiscovery {
 
     @Test func aClusterOfOnesOwnWorksFromAController() async throws {
         // Given
-        var cluster = ClusterServer(id: Fan.id, revision: 1)
-        cluster.add(Fan.speed, 0, write: .operate, isPersistent: true, accepts: { $0 <= 10 })
-        cluster.on(Fan.Boost.self) { _, context in
-            try await context.set(Fan.speed, to: 10)
-            return NoFields()
+        let server = ClusterServer(Fan.self, revision: 1, features: [.multiSpeed]) { cluster in
+            cluster.add(Fan.speed, 0, write: .operate, isPersistent: true, accepts: { $0 <= 10 })
+            cluster.on(Fan.Boost.self) { _, context in
+                try await context.set(Fan.speed, to: 10)
+                return NoFields()
+            }
+            cluster.add(Fan.Jammed.self)
         }
-        cluster.add(Fan.Jammed.self)
         let fan = DeviceEndpoint(
-            id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), cluster])
+            id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), server])
         var configuration = DeviceConfiguration(
             vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Fan", serialNumber: "0001",
             uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)

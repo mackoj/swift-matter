@@ -5,6 +5,16 @@
 - `MatterTesting` is a new product: a network, a discovery and a storage in memory, to test an app without a device.
 - The async functions of `MatterNode` and `CommandContext` run where they are called from, such as the
   main actor. They used to leave it for no reason.
+- **Breaking:** a cluster is a type that conforms to `Cluster`, and its attributes, commands and events belong to it. A
+  cluster of your own declares `Attribute<UInt8>(0x0000)` instead of `Attribute<UInt8>(id, 0x0000)`, and
+  `typealias Cluster = Fan` instead of `static let cluster = Fan.id`.
+- **Breaking:** `ClusterServer(Fan.self, revision: 1, features: [.multiSpeed]) { cluster in … }` replaces
+  `ClusterServer(id:revision:features:)`. Adding what belongs to another cluster doesn't compile: it used to stop the
+  program.
+- Two endpoints with one number, two clusters of a kind or whites that don't exist make `MatterDevice.init` throw a
+  `DeviceDescriptionError`. They used to stop the program.
+- Features have names, and a controller reads them: `light.read(LevelControl.featureMap, endpoint: 1)`.
+- Swift 6.2.3 or later.
 
 Fixed: a command or a write too large for a message stopped the program. It throws `MatterError.protocolViolation`.
 

@@ -39,8 +39,8 @@ extension MatterDevice {
     private static let highestLevel: UInt8 = 254
 
     /// Changes an attribute that the endpoint may not have: a cluster of the app's own can have the number of On/Off.
-    private func setLight<Value>(
-        _ attribute: Attribute<Value>, to value: Value, endpoint: EndpointID, isReported: Bool = true
+    private func setLight<C: Cluster, Value>(
+        _ attribute: Attribute<C, Value>, to value: Value, endpoint: EndpointID, isReported: Bool = true
     ) {
         setLight(AttributePath(attribute, endpoint: endpoint), to: value.tlv, isReported: isReported)
     }
@@ -123,7 +123,7 @@ extension MatterDevice {
     }
 
     /// The time that runs now: `OnTime` while the light is on, `OffWaitTime` while it is off. 0xffff never ends.
-    private func runningTime(_ endpoint: EndpointID) -> (attribute: Attribute<UInt16>, left: UInt16)? {
+    private func runningTime(_ endpoint: EndpointID) -> (attribute: OnOff.Attribute<UInt16>, left: UInt16)? {
         let attribute = isOn(endpoint) ? OnOff.onTime : OnOff.offWaitTime
         guard let left = value(of: attribute, endpoint: endpoint), left > 0, left < 0xffff else { return nil }
         return (attribute, left)
@@ -175,7 +175,9 @@ extension MatterDevice {
     }
 
     /// Whether a command that leaves the light on or off has an effect.
-    private func accepts(_ change: OptionsChange, _ options: Attribute<UInt8>, endpoint: EndpointID) -> Bool {
+    private func accepts<C: Cluster>(
+        _ change: OptionsChange, _ options: Attribute<C, UInt8>, endpoint: EndpointID
+    ) -> Bool {
         isOn(endpoint) || change.applied(to: value(of: options, endpoint: endpoint) ?? 0) & 1 != 0
     }
 
@@ -373,7 +375,9 @@ struct ColorObserver {
 extension MatterDevice {
     /// The color of a light, in the form it was last given, or `nil` when the endpoint has none.
     public func color(endpoint: EndpointID) -> LightColor? {
-        func value(_ attribute: Attribute<UInt16>) -> UInt16? { self.value(of: attribute, endpoint: endpoint) }
+        func value(_ attribute: ColorControl.Attribute<UInt16>) -> UInt16? {
+            self.value(of: attribute, endpoint: endpoint)
+        }
         switch self.value(of: ColorControl.colorMode, endpoint: endpoint) {
         case .xy:
             guard let x = value(ColorControl.currentX), let y = value(ColorControl.currentY) else { return nil }
