@@ -143,6 +143,9 @@ let fan = DeviceEndpoint(
 A controller uses `Fan.speed`, `Fan.Boost` and `Fan.Jammed` like the built-in ones. The device tells of an event with
 `try await device.send(Fan.Jammed(speed: 10), endpoint: 1)`.
 
+A node that comes back to one it knows resumes their last session, without the certificates and signatures of a full
+handshake. What that takes is kept in memory only, so that the first connection after a restart is a full handshake.
+
 A device remembers its last 64 events, the most important ones longest. They are lost when it restarts, unless you set
 `configuration.savesEventLog = true`: each event is then a call to `storage.save`, which wears flash memory out.
 
@@ -153,7 +156,6 @@ A device remembers its last 64 events, the most important ones longest. They are
 | Bringing a device onto the network | No Bluetooth, Wi-Fi or Thread setup: a device must be on the network already, or be shared by another controller. |
 | TCP, over-the-air updates, bridges, scenes | No. |
 | Groupcast | No. It replaces the Groups cluster on the newest devices: a controller can't add those to a group, and gets `invalidInState`. |
-| Session resumption | No: a full handshake each time, which the specification allows. |
 | Battery devices that sleep for long (ICD) | No. |
 | Certificate dates | Checked against each other, not against today: the library reads no clock. |
 | Lights | No colour, no effects, and no fade when they are only turned on or off. |

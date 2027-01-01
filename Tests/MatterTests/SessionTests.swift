@@ -178,6 +178,183 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
         #expect(StatusReport(answer) == .invalidParameter)
     }
 
+    @Test func aKnownPeerResumes() async throws {
+        // Given
+        let pair = await Pair()
+        let (controller, device) = try makeFabrics(tags: [0xabcd_0002])
+        await pair.serve(fabrics: [device])
+        func connect() async throws -> UInt16 {
+            try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+        }
+        var sessions = [try await connect()]
+        #expect(await pair.network.handshake() == [.sigma1, .sigma2, .sigma3, .statusReport])
+
+        // When: twice, as each resumption prepares the next
+        for _ in 0..<2 {
+            sessions.append(try await connect())
+            #expect(await pair.network.handshake() == [.sigma1, .sigma2Resume, .statusReport])
+        }
+
+        // Then
+        for session in sessions { #expect(try await pair.echo([4, 5], on: session) == [4, 5]) }
+        let opened = await [pair.client.session(.secure(sessions[0])), pair.client.session(.secure(sessions[2]))]
+        #expect(opened[1]?.peer == .node(200, fabric: 1, authenticatedTags: [0xabcd_0002]))
+        #expect(opened[0]?.attestationChallenge != opened[1]?.attestationChallenge)
+        let served = try #require(opened[1]).peerID
+        #expect(
+            await pair.server.session(.secure(served))?.peer == .node(100, fabric: 1, authenticatedTags: [0xabcd_0002]))
+        #expect(await pair.client.resumptions.count == 1)
+        #expect(await pair.server.resumptions.count == 1)
+    }
+
+    /// The device forgot: it restarted, or had too many others to remember.
+    @Test(arguments: [true, false]) func aForgottenPeerProvesItselfAgain(deviceForgets: Bool) async throws {
+        // Given
+        let pair = await Pair()
+        let (controller, device) = try makeFabrics()
+        await pair.serve(fabrics: [device])
+        _ = try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+        _ = await pair.network.handshake()
+
+        // When
+        await (deviceForgets ? pair.server : pair.client).keepResumptions(of: [])
+        let session = try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+
+        // Then
+        #expect(await pair.network.handshake() == [.sigma1, .sigma2, .sigma3, .statusReport])
+        #expect(try await pair.echo([1], on: session) == [1])
+        _ = try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+        #expect(await pair.network.handshake() == [.sigma1, .sigma2Resume, .statusReport])
+    }
+
+    /// A new certificate can give another name or fewer rights.
+    @Test func aNewCertificateEndsResumption() async throws {
+        // Given
+        let pair = await Pair()
+        let (controller, device) = try makeFabrics()
+        let (_, other) = try makeFabrics()
+        await pair.serve(fabrics: [device])
+        _ = try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+
+        // Then
+        #expect(await pair.client.resumption(with: 200, as: controller.certificate) != nil)
+        #expect(await pair.client.resumption(with: 200, as: other.certificate) == nil)
+        #expect(await pair.client.resumption(with: 201, as: controller.certificate) == nil)
+        await pair.server.keepResumptions(of: [device])
+        #expect(await pair.server.resumptions.count == 1)
+        await pair.server.keepResumptions(of: [other])
+        #expect(await pair.server.resumptions.isEmpty)
+    }
+
+    /// Sends a request to resume and returns the answer.
+    private func request(
+        _ record: Resumption, proof: [UInt8]?, random: [UInt8], from controller: Fabric, in pair: Pair
+    ) async throws -> Message {
+        let sigma1 = TLVValue.fields([
+            1: .bytes(random), 2: .uint(1), 3: .bytes(controller.destinationID(node: 200, initiatorRandom: random)),
+            4: .bytes(SigningKey().publicKey), 6: .bytes(record.id),
+            7: .bytes(try proof ?? record.proof(.request, random: random, id: record.id)),
+        ])
+        let exchange = await pair.client.openUnsecured(to: pair.serverAddress)
+        try await pair.client.send(exchange, .sigma1, sigma1.encoded())
+        return try await pair.client.receive(exchange, timeout: .seconds(20))
+    }
+
+    @Test func aResumptionServesOnce() async throws {
+        // Given
+        let pair = await Pair()
+        let (controller, device) = try makeFabrics()
+        await pair.serve(fabrics: [device])
+        _ = try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+        let record = try #require(await pair.client.resumptions.first)
+        let random = randomBytes(32)
+
+        // Then: whoever repeats the request gets the full handshake, which asks for a certificate
+        let first = try await request(record, proof: nil, random: random, from: controller, in: pair)
+        #expect(first.isSecureChannel(.sigma2Resume))
+        let second = try await request(record, proof: nil, random: random, from: controller, in: pair)
+        #expect(second.isSecureChannel(.sigma2))
+    }
+
+    @Test func aWrongProofDoesNotResume() async throws {
+        // Given
+        let pair = await Pair()
+        let (controller, device) = try makeFabrics()
+        await pair.serve(fabrics: [device])
+        _ = try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+        let record = try #require(await pair.client.resumptions.first)
+        let random = randomBytes(32)
+        let proof = try record.proof(.request, random: random, id: record.id)
+
+        // When: the proof of another request, one that is altered, and one of the wrong size
+        let replayed = try await request(record, proof: proof, random: randomBytes(32), from: controller, in: pair)
+        let altered = try await request(
+            record, proof: [proof[0] ^ 1] + proof.dropFirst(), random: random, from: controller, in: pair)
+        let short = try await request(
+            record, proof: Array(proof.dropLast()), random: random, from: controller, in: pair)
+
+        // Then
+        #expect(replayed.isSecureChannel(.sigma2))
+        #expect(altered.isSecureChannel(.sigma2))
+        #expect(StatusReport(short.payload) == .invalidParameter)
+        // Nor does it keep the real peer from resuming.
+        _ = await pair.network.handshake()
+        _ = try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+        #expect(await pair.network.handshake() == [.sigma1, .sigma2Resume, .statusReport])
+    }
+
+    @Test func anImpostorCannotAcceptAResumption() async throws {
+        // Given
+        let pair = await Pair()
+        let (controller, device) = try makeFabrics()
+        let server = pair.server
+        await pair.client.remember(
+            Resumption(
+                id: randomBytes(16), secret: randomBytes(32), certificate: controller.certificate, node: 200,
+                authenticatedTags: []))
+        await server.start { exchange, message in
+            guard (try? TLVValue(decoding: message.payload))?[6] != nil else {
+                _ = try? await CASE.respond(to: message.payload, exchange: exchange, fabrics: [device], on: server)
+                return
+            }
+            let answer = TLVValue.fields([1: .bytes(randomBytes(16)), 2: .bytes(randomBytes(16)), 3: .uint(1)])
+            try? await server.send(exchange, .sigma2Resume, answer.encoded())
+            _ = try? await server.receive(exchange, timeout: .seconds(5))
+        }
+
+        // Then
+        await #expect(throws: MatterError.self) {
+            try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+        }
+        // The next attempt is a full handshake.
+        #expect(await pair.client.resumptions.isEmpty)
+        let session = try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
+        #expect(await pair.client.isOpen(session))
+    }
+
+    @Test func theOldestResumptionIsForgottenFirst() async throws {
+        // Given
+        let pair = await Pair()
+        let (controller, _) = try makeFabrics()
+        func record(_ node: UInt64) -> Resumption {
+            Resumption(
+                id: randomBytes(16), secret: randomBytes(32), certificate: controller.certificate,
+                node: NodeID(rawValue: node),
+                authenticatedTags: [])
+        }
+
+        // When
+        let count = UInt64(MessageLayer.maximumResumptions)
+        for node in 1...count { await pair.client.remember(record(node)) }
+        await pair.client.remember(record(1))
+        await pair.client.remember(record(count + 1))
+
+        // Then
+        #expect(await pair.client.resumptions.count == Int(count))
+        #expect(await pair.client.resumption(with: 1, as: controller.certificate) != nil)
+        #expect(await pair.client.resumption(with: 2, as: controller.certificate) == nil)
+    }
+
     @Test func lossesAndRepeatsGoUnnoticed() async throws {
         // Given
         let pair = await Pair()

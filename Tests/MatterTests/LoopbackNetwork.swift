@@ -1,4 +1,4 @@
-import Matter
+@testable import Matter
 
 /// Datagrams between nodes of one process, with losses and repeats on demand.
 actor LoopbackNetwork {
@@ -16,6 +16,19 @@ actor LoopbackNetwork {
     func setFault(_ fault: @escaping Fault) {
         self.fault = fault
         count = 0
+    }
+
+    /// The kinds of handshake messages sent since the last call, without acknowledgements and repeats.
+    func handshake() -> [SecureChannelOpcode] {
+        defer { log = [] }
+        return log.reduce(into: []) { kinds, datagram in
+            var reader = ByteReader(datagram.bytes)
+            guard MessageHeader(&reader)?.sessionID == 0, let message = Message(Array(reader.rest)),
+                let kind = SecureChannelOpcode(rawValue: message.opcode), kind != .standaloneAcknowledgement,
+                !kinds.contains(kind)
+            else { return }
+            kinds.append(kind)
+        }
     }
 
     func transport(port: UInt16) -> LoopbackTransport {

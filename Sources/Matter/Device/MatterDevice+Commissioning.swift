@@ -351,6 +351,7 @@ extension MatterDevice {
         await layer.closeSessions(except: session) {
             if case .node(_, let fabric, _) = $0 { added.contains(fabric) } else { true }
         }
+        await layer.keepResumptions(of: fabrics)
         await updateGroups()
         try? await save()
         try? await advertise()
@@ -540,6 +541,7 @@ extension MatterDevice {
             fabrics[position] = new
             self.failSafe?.credentials = .used
             markFabricsChanged()
+            await layer.keepResumptions(of: fabrics)
             try await advertise()
             return Self.response(.ok, fabric: new.index)
         }
@@ -589,6 +591,7 @@ extension MatterDevice {
             markWindowChanged()
         }
         await layer.closeSessions(except: session) { if case .node(_, index, _) = $0 { true } else { false } }
+        await layer.keepResumptions(of: fabrics)
         await updateGroups()
         try await save()
         // Without a fabric, nobody could open the window again.

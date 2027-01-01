@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Controllers and devices resume sessions: two nodes that know each other reconnect without exchanging certificates and
+  signatures again. Either side falls back to a full handshake when it has nothing to resume, such as after a restart.
+
 ## 0.4.0 (2027-01-01)
 
 Lights that fade, turn off by themselves, and start as their owner chose: the lighting features of On/Off and Level

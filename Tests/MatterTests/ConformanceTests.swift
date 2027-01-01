@@ -105,6 +105,46 @@ extension MatterDevice {
             } == .constraintError)
     }
 
+    /// Resumption would go on with what the old certificate said, and what the fail-safe undoes must not come back.
+    @Test func anotherCertificateNeedsAFullHandshake() async throws {
+        // Given
+        let home = Home()
+        let device = try await home.device()
+        let controller = try await home.controller()
+        let node = try await controller.commission(code: try code(), attestation: policy)
+        let client = InteractionClient(
+            layer: await controller.layer, session: try await controller.connect(to: node.id))
+        let old = try #require(await device.fabrics.first).certificate
+        #expect(await device.layer.resumptions.map(\.certificate) == [old])
+
+        // When
+        _ = try await client.invoke(
+            path(Self.general, 0x00), fields: .fields([0: .uint(60), 1: .uint(0)]), isTimed: false)
+        _ = try await client.invoke(
+            path(Self.credentials, 0x04), fields: .fields([0: .bytes(randomBytes(32)), 1: .bool(true)]),
+            isTimed: false)
+        guard case .pending(_, let key?)? = await device.failSafe?.credentials else { throw MatterError.notFound }
+        let new = try controller.authority.issue(node: 43, publicKey: key.key.publicKey)
+        let response = try await client.invoke(
+            path(Self.credentials, 0x07), fields: .fields([0: .bytes(new.encoded)]), isTimed: false)
+
+        // Then
+        #expect(response?[0] == .uint(0))
+        #expect(await device.fabrics.map(\.certificate) == [new])
+        #expect(await device.layer.resumptions.isEmpty)
+
+        // When
+        let layer = await controller.layer
+        _ = try await CASE.initiate(
+            to: 43, at: PeerAddress(host: "::1", port: 5540), fabric: controller.authority.fabric, on: layer)
+        #expect(await device.layer.resumptions.map(\.certificate) == [new])
+        await device.expireFailSafe()
+
+        // Then
+        #expect(await device.fabrics.map(\.certificate) == [old])
+        #expect(await device.layer.resumptions.isEmpty)
+    }
+
     /// TC_IDM_2_2
     @Test func everyClusterHasOnlyTheGlobalAttributesInCommon() async throws {
         let home = Home()

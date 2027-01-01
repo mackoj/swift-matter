@@ -225,6 +225,35 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         #expect(try await second.read(OnOff.onOff, endpoint: 1) == true)
     }
 
+    @Test func aControllerComesBackWithoutAFullHandshake() async throws {
+        // Given
+        let home = Home()
+        let device = try await home.device()
+        let controller = try await home.controller()
+        let light = try await controller.commission(code: try code(), attestation: policy)
+        let other = try await home.controller(port: 2)
+        _ = try await other.commission(try await light.openCommissioningWindow(), attestation: policy)
+        let session = try await controller.connect(to: light.id)
+        #expect(await device.layer.resumptions.count == 2)
+        _ = await home.network.handshake()
+
+        // When
+        await controller.drop(session, of: light.id)
+
+        // Then
+        #expect(try await light.read(OnOff.onOff, endpoint: 1) == false)
+        #expect(await home.network.handshake() == [.sigma1, .sigma2Resume, .statusReport])
+        #expect(await device.layer.resumptions.count == 2)
+
+        // When
+        try await light.remove()
+
+        // Then
+        let own = await device.fabrics.map(\.certificate)
+        #expect(await device.layer.resumptions.map(\.certificate) == own)
+        #expect(own.count == 1)
+    }
+
     @Test func refusalsAreExplained() async throws {
         let home = Home()
         _ = try await home.device()
