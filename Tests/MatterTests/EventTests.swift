@@ -48,7 +48,7 @@ private let accessControlList = Attribute<[TLVValue]>(0x001f, 0x0000)
 
 private func records(_ reports: [EventReport]) throws -> [EventRecord] { try reports.map { try $0.result.get() } }
 
-@Suite(.timeLimit(.minutes(1))) struct EventTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) struct EventTests {
     @Test func theLogForgetsTheLeastImportantFirst() {
         // Given
         var log = EventLog()

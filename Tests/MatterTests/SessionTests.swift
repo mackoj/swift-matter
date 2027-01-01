@@ -102,7 +102,7 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
     return (try fabric(100), try fabric(200))
 }
 
-@Suite(.timeLimit(.minutes(1))) struct SessionTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) struct SessionTests {
     @Test func passcodeOpensASession() async throws {
         // Given
         let pair = await Pair()
