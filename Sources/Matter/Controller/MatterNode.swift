@@ -32,7 +32,9 @@ public struct MatterNode: Sendable {
     }
 
     /// Reads an attribute.
-    public func read<Value>(_ attribute: Attribute<Value>, endpoint: EndpointID) async throws -> Value {
+    public nonisolated(nonsending) func read<Value>(
+        _ attribute: Attribute<Value>, endpoint: EndpointID
+    ) async throws -> Value {
         let reports = try await read([AttributePath(attribute, endpoint: endpoint)])
         guard let report = reports.first else { throw MatterError.protocolViolation("missing attribute") }
         return try report.value()
@@ -40,7 +42,7 @@ public struct MatterNode: Sendable {
 
     /// Reads several attributes at once, nine paths at most to suit any node. The reports come in any order. A path without an endpoint, a cluster or an
     /// attribute reads all of them.
-    public func read(_ paths: [AttributePath]) async throws -> [AttributeReport] {
+    public nonisolated(nonsending) func read(_ paths: [AttributePath]) async throws -> [AttributeReport] {
         try await use(retries: true) { try await $0.read(paths) }
     }
 
@@ -50,12 +52,16 @@ public struct MatterNode: Sendable {
     /// - Parameters:
     ///   - paths: what to read, nine paths at most to suit any node.
     ///   - first: the number of the first event wanted, such as the one after the last you have.
-    public func readEvents(_ paths: [EventPath], from first: UInt64 = 0) async throws -> [EventReport] {
+    public nonisolated(nonsending) func readEvents(
+        _ paths: [EventPath], from first: UInt64 = 0
+    ) async throws -> [EventReport] {
         try await use(retries: true) { try await $0.readEvents(paths, from: first) }
     }
 
     /// Writes an attribute.
-    public func write<Value>(_ attribute: Attribute<Value>, _ value: Value, endpoint: EndpointID) async throws {
+    public nonisolated(nonsending) func write<Value>(
+        _ attribute: Attribute<Value>, _ value: Value, endpoint: EndpointID
+    ) async throws {
         try await use(retries: false) {
             try await $0.write(value.tlv, to: AttributePath(attribute, endpoint: endpoint))
         }
@@ -63,14 +69,16 @@ public struct MatterNode: Sendable {
 
     /// Sends a command and returns its response.
     @discardableResult
-    public func invoke<Command: ClusterCommand>(
+    public nonisolated(nonsending) func invoke<Command: ClusterCommand>(
         _ command: Command, endpoint: EndpointID
     ) async throws -> Command.Response {
         try await use(retries: false) { try await $0.invoke(command, endpoint: endpoint) }
     }
 
     /// Sends a command the library has no type for. Returns the fields of its response, or `nil` when it has none.
-    public func invoke(_ path: CommandPath, fields: TLVValue, isTimed: Bool = false) async throws -> TLVValue? {
+    public nonisolated(nonsending) func invoke(
+        _ path: CommandPath, fields: TLVValue, isTimed: Bool = false
+    ) async throws -> TLVValue? {
         try await use(retries: false) { try await $0.invoke(path, fields: fields, isTimed: isTimed) }
     }
 
@@ -144,7 +152,9 @@ public struct MatterNode: Sendable {
     /// Lets another controller add the node to its own fabric too, with the one-time code returned.
     ///
     /// - Parameter duration: from 3 to 15 minutes.
-    public func openCommissioningWindow(for duration: Duration = .seconds(180)) async throws -> SetupPayload {
+    public nonisolated(nonsending) func openCommissioningWindow(
+        for duration: Duration = .seconds(180)
+    ) async throws -> SetupPayload {
         var passcode: UInt32
         repeat { passcode = .random(in: 1...99_999_998) } while !SetupPayload.isValid(passcode: passcode)
         let discriminator = UInt16.random(in: 0..<4096)
@@ -158,7 +168,7 @@ public struct MatterNode: Sendable {
     }
 
     /// Makes the node leave the fabric.
-    public func remove() async throws {
+    public nonisolated(nonsending) func remove() async throws {
         let index = try await read(Attribute<FabricIndex>(0x003e, 0x0005), endpoint: 0)
         let response = try await invoke(
             CommandPath(endpoint: 0, cluster: 0x003e, command: 0x0a), fields: .fields([0: index.tlv]))

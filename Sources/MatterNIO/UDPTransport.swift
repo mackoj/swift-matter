@@ -54,7 +54,7 @@ public struct UDPTransport: MatterTransport {
         localPort = UInt16(channel.localAddress?.port ?? Int(port))
     }
 
-    public func send(_ datagram: Datagram) async throws {
+    public nonisolated(nonsending) func send(_ datagram: Datagram) async throws {
         let address = try SocketAddress(datagram.address, mapped: isIPv6)
         let envelope = AddressedEnvelope(
             remoteAddress: address, data: channel.allocator.buffer(bytes: datagram.bytes))
@@ -85,7 +85,7 @@ public struct UDPTransport: MatterTransport {
     /// Listens on every network. Call it again to reach the networks that came since.
     ///
     /// Messages to groups come to ``matterPort``: a transport on another port does not hear them.
-    public func listen(to multicastHosts: Set<String>) async throws {
+    public nonisolated(nonsending) func listen(to multicastHosts: Set<String>) async throws {
         try await memberships.replace(with: multicastHosts)
     }
 
@@ -102,7 +102,7 @@ public struct UDPTransport: MatterTransport {
     }
 
     /// Closes the socket.
-    public func close() async throws { try await channel.close().get() }
+    public nonisolated(nonsending) func close() async throws { try await channel.close().get() }
 }
 
 /// The multicast addresses a socket listens to, on each interface.

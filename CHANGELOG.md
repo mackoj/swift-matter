@@ -3,6 +3,8 @@
 ## Unreleased
 
 - `MatterTesting` is a new product: a network, a discovery and a storage in memory, to test an app without a device.
+- The async functions of `MatterNode` and `CommandContext` run where they are called from, such as the
+  main actor. They used to leave it for no reason.
 
 Fixed: a command or a write too large for a message stopped the program. It throws `MatterError.protocolViolation`.
 
