@@ -324,4 +324,5 @@ why the others are left out: most need a feature of the table above. This is not
 
 ## License
 
-[MIT](LICENSE). The test certificates and vectors come from connectedhomeip, under the Apache License 2.0.
+[MIT](LICENSE). The test certificates and vectors, and the description that `Sources/Matter/Generated` is made from, come from
+connectedhomeip, under the [Apache License 2.0](LICENSE-APACHE) and with its [notice](NOTICE).

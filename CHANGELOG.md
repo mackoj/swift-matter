@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `OnOff`, `LevelControl` and `ColorControl` are generated from the Matter SDK's own description, and complete: the
+  finer hue, the color loop, the primaries, the frequency and the times of turning on and off are new. What they had
+  keeps its name.
+- `ClusterEnumeration` and `ClusterBitmap` are for a cluster's own types. They keep a value that a newer device sends.
+
 ## 0.6.0 (2027-01-01)
 
 An API that is hard to misuse. Breaking changes, collected once: [the migration guide](docs/migrating-to-0.6.md) goes through them in order.

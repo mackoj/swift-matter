@@ -56,6 +56,24 @@ jobs:
       - name: Release build
         run: swift build -c release
 
+  generated:
+    name: Generated clusters
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: swift:6.4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install curl
+        run: apt-get update -q && apt-get install -qy --no-install-recommends ca-certificates curl
+      - name: The generator
+        run: swift test --package-path Tools
+      - name: What is committed is what it writes
+        run: Tools/generate.sh --check
+
   macos:
     name: macOS (Xcode 27)
     needs: changes
@@ -83,7 +101,7 @@ jobs:
   passed:
     # The one check branch protection requires from this workflow: it stays meaningful when the Swift jobs are skipped.
     name: CI passed
-    needs: [changes, linux, macos]
+    needs: [changes, linux, generated, macos]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
