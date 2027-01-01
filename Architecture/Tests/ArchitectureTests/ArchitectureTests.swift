@@ -35,6 +35,11 @@ struct ArchitectureTests {
         expectNone(Detect.typesSilentOnSendability(in: try Self.sources()), rule: .publicTypesStateSendability)
     }
 
+    @Test func publicEnumsCanGrow() throws {
+        let found = Detect.enumsThatCannotGrow(in: try Self.sources(), closed: Budget.closedEnums)
+        expectNone(found, rule: .publicEnumsCanGrow)
+    }
+
     @Test func oneWayToFail() throws {
         expectNone(Detect.secondWaysToFail(in: try Self.sources()), rule: .oneWayToFail)
     }

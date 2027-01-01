@@ -61,6 +61,15 @@ enum Detect {
         }
     }
 
+    /// Public enums with cases that don't say `@nonexhaustive`, apart from those whose list is closed.
+    static func enumsThatCannotGrow(in scope: Scope, closed: Set<String>) -> [Declaration] {
+        scope.enums.filter { type in
+            guard type.isPublic, !type.cases.isEmpty, !closed.contains(type.qualifiedName) else { return false }
+            let attributes = type.syntax.as(EnumDeclSyntax.self)?.attributes.trimmedDescription ?? ""
+            return !attributes.contains("@nonexhaustive")
+        }
+    }
+
     /// Public functions that return a `Result` or a publisher, or take a completion handler.
     static func secondWaysToFail(in scope: Scope) -> [Declaration] {
         let handlerNames: Set<String> = ["completion", "completionHandler", "callback"]

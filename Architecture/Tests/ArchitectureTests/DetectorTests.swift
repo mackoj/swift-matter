@@ -54,6 +54,19 @@ struct DetectorTests {
         #expect(found.map(\.location.line) == [1, 2])
     }
 
+    @Test func growingEnums() {
+        let found = Detect.enumsThatCannotGrow(
+            in: scope(
+                """
+                public enum Closed { case a }
+                @nonexhaustive public enum Open { case a }
+                public enum Namespace {}
+                public struct Field { public enum Value { case a } }
+                enum Internal { case a }
+                """), closed: ["Field.Value"])
+        #expect(found.map(\.name) == ["Closed"])
+    }
+
     @Test func sendability() {
         let found = Detect.typesSilentOnSendability(
             in: scope(

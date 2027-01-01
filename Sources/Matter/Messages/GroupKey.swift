@@ -38,7 +38,7 @@ struct GroupKey: Sendable {
 
     func seal(
         _ message: Message, from source: NodeID, to group: GroupID, counter: UInt32, hidesHeader: Bool = true
-    ) throws(MatterError) -> [UInt8] {
+    ) throws(ProtocolError) -> [UInt8] {
         let header = MessageHeader(
             sessionID: sessionID, securityFlags: Self.groupSession | (hidesHeader ? Self.hasPrivacy : 0),
             counter: counter, source: source, destination: .group(group))
@@ -47,7 +47,7 @@ struct GroupKey: Sendable {
                 message.encoded, nonce: header.nonce(node: source), authenticating: header.encoded)
             return hidesHeader ? try masked(header.encoded + sealed) : header.encoded + sealed
         } catch {
-            throw .protocolViolation("message too large")
+            throw .tooLarge
         }
     }
 

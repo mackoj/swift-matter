@@ -6,6 +6,7 @@ public struct MatterCertificate: Hashable, Sendable {
     /// One attribute of a distinguished name.
     public struct NameAttribute: Hashable, Sendable {
         /// A number for what Matter defines, and text for the rest.
+        @nonexhaustive
         public enum Value: Hashable, Sendable {
             case text(String, isPrintable: Bool)
             /// A Matter identifier, written in hexadecimal in the X.509 form.

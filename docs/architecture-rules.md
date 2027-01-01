@@ -80,6 +80,25 @@ Good:
 return image
 ```
 
+### A public enum is `@nonexhaustive`, unless the protocol closes its list.
+
+`public-enums-can-grow`: Without it, a new case breaks every app that switches over the enum, and a new kind of error has to wait for a major version.
+
+**How to fix:** Add `@nonexhaustive`. When the values are those of a field of the protocol, add the enum to `Budget.closedEnums` instead.
+
+Bad:
+
+```swift
+public enum PairingError: Error { case wrongCode }
+```
+
+Good:
+
+```swift
+@nonexhaustive
+public enum PairingError: Error { case wrongCode }
+```
+
 ## interface
 
 The public API. Read before you make anything public.

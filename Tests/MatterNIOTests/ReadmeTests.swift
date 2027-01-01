@@ -4,6 +4,27 @@ import MatterTestCredentials
 import MatterTesting
 import Testing
 
+private func addADevice(
+    code: String, controller: MatterController, policy: AttestationPolicy, show: (String) -> Void
+) async -> MatterNode? {
+    do {
+        return try await controller.commission(code: code, attestation: policy)
+    } catch {
+        switch error {
+        case .invalidCode(.wrongDigit): show("A digit is wrong: check the code.")
+        case .invalidCode: show("This isn't a Matter code.")
+        case .noDeviceFound: show("No device with this code is waiting. Turn it on, or reset it.")
+        case .wrongPasscode: show("The code is that of another device.")
+        case .notGenuine: show("This device can't prove that it is genuine.")
+        case .alreadyAdded: show("This device is in your home already.")
+        case .tooManyFabrics: show("This device is in too many homes: remove it from one.")
+        case .busy, .noAnswer: show("The device doesn't answer. Try again.")
+        default: show("The device could not be added (\(error)).")
+        }
+    }
+    return nil
+}
+
 /// The README's snippets. They compile here; those that need a network don't run.
 private func controlADevice(policy: AttestationPolicy) async throws {
     let authority = try FabricAuthority(vendorID: .test)
@@ -176,7 +197,7 @@ private struct NoDiscovery: MatterDiscovery {
         #expect(try await node.read(Fan.speed, endpoint: 1) == 10)
         try await node.write(Fan.speed, 3, endpoint: 1)
         #expect(await device.value(of: Fan.speed, endpoint: 1) == 3)
-        await #expect(throws: MatterError.status(.constraintError, clusterCode: nil)) {
+        await #expect(throws: NodeError.refused(.constraintError, clusterCode: nil)) {
             try await node.write(Fan.speed, 11, endpoint: 1)
         }
         try await device.send(Fan.Jammed(speed: 10), endpoint: 1)
@@ -188,6 +209,7 @@ private struct NoDiscovery: MatterDiscovery {
 
     @Test func theSnippetsCompile() {
         _ = controlADevice
+        _ = addADevice
         _ = beADevice
     }
 }

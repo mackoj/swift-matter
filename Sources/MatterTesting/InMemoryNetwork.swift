@@ -11,6 +11,7 @@ public import Matter
 /// ```
 public actor InMemoryNetwork {
     /// What happens to a datagram.
+    @nonexhaustive
     public enum Delivery: Hashable, Sendable {
         case once
         case lost

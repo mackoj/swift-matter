@@ -25,20 +25,25 @@ struct Commissioning {
     }
 
     /// Reads the status that a commissioning response starts with.
-    static func check(_ response: TLVValue?, step: String) throws {
-        guard let response else { throw MatterError.protocolViolation("\(step) had no response") }
+    static func check(_ response: TLVValue?, step: CommissioningStep) throws {
+        guard let response else { throw ProtocolError.violation("no response") }
         let code = try response.field(0).unsigned(UInt8.self)
         guard code == 0 else {
             // Its text is in field 1 for General Commissioning and in field 2 for Operational Credentials.
             let message = (try? response[1]?.text()) ?? (try? response[2]?.text()) ?? ""
-            throw MatterError.commissioningFailed(step: step, code: code, message: message)
+            switch (step, code) {
+            case (.armFailSafe, CommissioningCode.busyWithOtherAdministrator.rawValue): throw CommissioningError.busy
+            case (.addCertificate, CredentialStatus.tableFull.rawValue): throw CommissioningError.tooManyFabrics
+            case (.addCertificate, CredentialStatus.fabricConflict.rawValue): throw CommissioningError.alreadyAdded
+            default: throw CommissioningError.refused(step, code: code, message: message)
+            }
         }
     }
 
     /// Makes the device a node of the fabric. It stays one once `CommissioningComplete` follows.
     mutating func join(_ authority: FabricAuthority, as nodeID: NodeID, policy: AttestationPolicy) async throws {
         try Self.check(
-            try await invoke(Self.general, 0x00, .fields([0: .uint(120), 1: .uint(0)])), step: "ArmFailSafe")
+            try await invoke(Self.general, 0x00, .fields([0: .uint(120), 1: .uint(0)])), step: .armFailSafe)
         isArmed = true
 
         let capabilities = GeneralCommissioning.locationCapability
@@ -50,7 +55,7 @@ struct Commissioning {
         // The reports come in any order.
         func value<C: Cluster, T>(of attribute: Attribute<C, T>) throws -> T {
             guard let report = reports.first(where: { $0.path == AttributePath(attribute, endpoint: 0) }) else {
-                throw MatterError.protocolViolation("missing attribute")
+                throw ProtocolError.violation("missing attribute")
             }
             return try report.value()
         }
@@ -61,7 +66,7 @@ struct Commissioning {
         let location: UInt64 = capability == 1 ? 1 : 0
         try Self.check(
             try await invoke(Self.general, 0x02, .fields([0: .uint(location), 1: .string("XX"), 2: .uint(1)])),
-            step: "SetRegulatoryConfig")
+            step: .setRegulatoryConfiguration)
 
         let publicKey = try await attest(vendorID: vendorID, productID: productID, policy: policy)
 
@@ -74,21 +79,21 @@ struct Commissioning {
                 .fields([
                     0: .bytes(certificate.encoded), 2: .bytes(fabric.epochKey), 3: fabric.nodeID.tlv,
                     4: fabric.vendorID.tlv,
-                ])), step: "AddNOC")
+                ])), step: .addCertificate)
     }
 
     /// Checks that the device is genuine, and returns the public key it made for this fabric.
     private func attest(vendorID: VendorID, productID: ProductID, policy: AttestationPolicy) async throws -> [UInt8] {
-        guard let session = await client.layer.session(.secure(client.session)) else { throw MatterError.closed }
+        guard let session = await client.layer.session(.secure(client.session)) else { throw ProtocolError.closed }
         func certificate(_ type: UInt64) async throws -> [UInt8] {
             guard let response = try await invoke(Self.credentials, 0x02, .fields([0: .uint(type)])) else {
-                throw MatterError.protocolViolation("no certificate")
+                throw ProtocolError.violation("no certificate")
             }
             return try response.field(0).octets()
         }
         func signed(_ command: CommandID, nonce: [UInt8]) async throws -> (elements: [UInt8], signature: [UInt8]) {
             guard let response = try await invoke(Self.credentials, command, .fields([0: .bytes(nonce)])) else {
-                throw MatterError.protocolViolation("no response")
+                throw ProtocolError.violation("no response")
             }
             return (try response.field(0).octets(), try response.field(1).octets())
         }
@@ -107,16 +112,16 @@ struct Commissioning {
         let request = try await signed(0x04, nonce: requestNonce)
         let elements = try TLVValue(decoding: request.elements)
         guard try elements.field(2).octets() == requestNonce else {
-            throw MatterError.attestationFailed("wrong nonce in the signing request")
+            throw CommissioningError.notGenuine("wrong nonce in the signing request")
         }
         if !policy.allowsUnverifiedDevices {
             guard let key = X509Certificate(der: device)?.publicKey,
                 SigningKey.isValid(
                     signature: request.signature, of: request.elements + session.attestationChallenge, by: key)
-            else { throw MatterError.attestationFailed("wrong signature of the signing request") }
+            else { throw CommissioningError.notGenuine("wrong signature of the signing request") }
         }
         guard let publicKey = SigningRequest.publicKey(of: try elements.field(1).octets()) else {
-            throw MatterError.attestationFailed("invalid signing request")
+            throw CommissioningError.notGenuine("invalid signing request")
         }
         return publicKey
     }

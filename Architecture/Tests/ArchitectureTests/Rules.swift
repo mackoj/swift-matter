@@ -14,7 +14,8 @@ extension RuleCategory {
 /// Every rule, in the order of `docs/architecture-rules.md`.
 let allRules: [Rule] = [
     .libraryNeverCrashes, .consumerOwnsTheLifetime, .uncheckedSendableExplainsItself, .libraryAssumesNoThread,
-    .publicTypesStateSendability, .oneWayToFail, .publicAPIIsDocumented, .dependenciesStayOutOfTheInterface,
+    .publicTypesStateSendability, .publicEnumsCanGrow, .oneWayToFail, .publicAPIIsDocumented,
+    .dependenciesStayOutOfTheInterface,
     .libraryIsPureSwift, .importsStayWithinBudget,
     .dependenciesAcceptNewVersions, .testsUseSwiftTesting, .testsAreNotDisabled,
 ]
@@ -79,6 +80,18 @@ extension Rule {
             "Add `Sendable`. If the type must not cross isolation, write `~Sendable` (Swift 6.4), or leave it out on purpose with a baseline entry.",
         badExample: "public struct Forecast: Hashable {}",
         goodExample: "public struct Forecast: Hashable, Sendable {}"
+    )
+
+    static let publicEnumsCanGrow = Rule(
+        id: "public-enums-can-grow",
+        title: "A public enum is `@nonexhaustive`, unless the protocol closes its list.",
+        category: .safety,
+        rationale:
+            "Without it, a new case breaks every app that switches over the enum, and a new kind of error has to wait for a major version.",
+        howToFix:
+            "Add `@nonexhaustive`. When the values are those of a field of the protocol, add the enum to `Budget.closedEnums` instead.",
+        badExample: "public enum PairingError: Error { case wrongCode }",
+        goodExample: "@nonexhaustive\npublic enum PairingError: Error { case wrongCode }"
     )
 
     static let oneWayToFail = Rule(

@@ -1,4 +1,5 @@
 /// What a subscription brings.
+@nonexhaustive
 public enum NodeUpdate: Hashable, Sendable {
     /// Every value at first and after each reconnection, then those that changed.
     case reports([AttributeReport])
@@ -11,39 +12,44 @@ public enum NodeUpdate: Hashable, Sendable {
 /// A commissioned node, as its controller sees it.
 ///
 /// Sessions open when needed. A read is tried again on a new session when the node doesn't answer, as after a restart.
-/// A write or a command is not, since the node may have carried it out: it throws ``MatterError/timeout``, and the next
+/// A write or a command is not, since the node may have carried it out: it throws ``NodeError/noAnswer``, and the next
 /// one opens a new session.
 public struct MatterNode: Sendable {
     public let id: NodeID
     let controller: MatterController
 
+    /// - Parameter changes: the node may be another after it, so that it isn't tried twice.
     private func use<T: Sendable>(
-        retries: Bool, _ body: (InteractionClient) async throws -> T
-    ) async throws -> T {
-        let session = try await controller.connect(to: id)
-        do {
-            return try await body(InteractionClient(layer: controller.layer, session: session))
-        } catch let error as MatterError where error == .timeout || error == .closed {
-            await controller.drop(session, of: id)
-            guard retries else { throw error }
-            let next = try await controller.connect(to: id)
-            return try await body(InteractionClient(layer: controller.layer, session: next))
+        changes: Bool = false, _ body: (InteractionClient) async throws -> T
+    ) async throws(NodeError) -> T {
+        var isSecondTry = false
+        while true {
+            let session: UInt16
+            do { session = try await controller.connect(to: id) } catch { throw NodeError(error) }
+            do {
+                return try await body(InteractionClient(layer: controller.layer, session: session))
+            } catch let error as ProtocolError where error == .timeout || error == .closed {
+                await controller.drop(session, of: id)
+                if await controller.isStopped { throw .notRunning }
+                if changes || isSecondTry { throw NodeError(error, mayHaveActed: changes) }
+                isSecondTry = true
+            } catch { throw NodeError(error) }
         }
     }
 
     /// Reads an attribute.
     public nonisolated(nonsending) func read<C: Cluster, Value>(
         _ attribute: Attribute<C, Value>, endpoint: EndpointID
-    ) async throws -> Value {
+    ) async throws(NodeError) -> Value {
         let reports = try await read([AttributePath(attribute, endpoint: endpoint)])
-        guard let report = reports.first else { throw MatterError.protocolViolation("missing attribute") }
+        guard let report = reports.first else { throw .invalidResponse("missing attribute") }
         return try report.value()
     }
 
     /// Reads several attributes at once, nine paths at most to suit any node. The reports come in any order. A path without an endpoint, a cluster or an
     /// attribute reads all of them.
-    public nonisolated(nonsending) func read(_ paths: [AttributePath]) async throws -> [AttributeReport] {
-        try await use(retries: true) { try await $0.read(paths) }
+    public nonisolated(nonsending) func read(_ paths: [AttributePath]) async throws(NodeError) -> [AttributeReport] {
+        try await use { try await $0.read(paths) }
     }
 
     /// Reads the events a node remembers, oldest first. A path without an endpoint, a cluster or an event reads all of
@@ -54,15 +60,15 @@ public struct MatterNode: Sendable {
     ///   - first: the number of the first event wanted, such as the one after the last you have.
     public nonisolated(nonsending) func readEvents(
         _ paths: [EventPath], from first: UInt64 = 0
-    ) async throws -> [EventReport] {
-        try await use(retries: true) { try await $0.readEvents(paths, from: first) }
+    ) async throws(NodeError) -> [EventReport] {
+        try await use { try await $0.readEvents(paths, from: first) }
     }
 
     /// Writes an attribute.
     public nonisolated(nonsending) func write<C: Cluster, Value>(
         _ attribute: Attribute<C, Value>, _ value: Value, endpoint: EndpointID
-    ) async throws {
-        try await use(retries: false) {
+    ) async throws(NodeError) {
+        try await use(changes: true) {
             try await $0.write(value.tlv, to: AttributePath(attribute, endpoint: endpoint))
         }
     }
@@ -71,15 +77,15 @@ public struct MatterNode: Sendable {
     @discardableResult
     public nonisolated(nonsending) func invoke<Command: ClusterCommand>(
         _ command: Command, endpoint: EndpointID
-    ) async throws -> Command.Response {
-        try await use(retries: false) { try await $0.invoke(command, endpoint: endpoint) }
+    ) async throws(NodeError) -> Command.Response {
+        try await use(changes: true) { try await $0.invoke(command, endpoint: endpoint) }
     }
 
     /// Sends a command the library has no type for. Returns the fields of its response, or `nil` when it has none.
     public nonisolated(nonsending) func invoke(
         _ path: CommandPath, fields: TLVValue, isTimed: Bool = false
-    ) async throws -> TLVValue? {
-        try await use(retries: false) { try await $0.invoke(path, fields: fields, isTimed: isTimed) }
+    ) async throws(NodeError) -> TLVValue? {
+        try await use(changes: true) { try await $0.invoke(path, fields: fields, isTimed: isTimed) }
     }
 
     /// Follows attributes and events, through disconnections, until the stream is dropped or the controller stops.
@@ -105,7 +111,7 @@ public struct MatterNode: Sendable {
         return stream
     }
 
-    /// Follows one attribute: its value, then each new one. Throws when the node refuses to tell it.
+    /// Follows one attribute: its value, then each new one. Throws a ``NodeError`` when the node refuses to tell it.
     public func values<C: Cluster, Value>(
         of attribute: Attribute<C, Value>, endpoint: EndpointID
     ) -> AsyncThrowingStream<Value, any Error> {
@@ -125,7 +131,8 @@ public struct MatterNode: Sendable {
         return stream
     }
 
-    /// Follows one kind of event: those the node remembers, then each new one. Throws when the node refuses to tell them.
+    /// Follows one kind of event: those the node remembers, then each new one. Throws a
+    /// ``NodeError`` when the node refuses to tell them.
     public func events<Event: ClusterEvent>(
         of event: Event.Type, endpoint: EndpointID
     ) -> AsyncThrowingStream<Event, any Error> {
@@ -137,7 +144,7 @@ public struct MatterNode: Sendable {
                     for report in reports {
                         switch report.result {
                         case .success(let record): continuation.yield(try record.value())
-                        case .failure(let status): throw MatterError.status(status, clusterCode: nil)
+                        case .failure(let status): throw NodeError.refused(status, clusterCode: nil)
                         }
                     }
                 }
@@ -155,10 +162,11 @@ public struct MatterNode: Sendable {
     /// - Parameter duration: from 3 to 15 minutes.
     public nonisolated(nonsending) func openCommissioningWindow(
         for duration: Duration = .seconds(180)
-    ) async throws -> SetupPayload {
+    ) async throws(NodeError) -> SetupPayload {
         let passcode = Passcode.random()
         let discriminator = Discriminator.random()
-        let verifier = try PasscodeVerifier(passcode: passcode)
+        let verifier: PasscodeVerifier
+        do { verifier = try PasscodeVerifier(passcode: passcode) } catch { throw NodeError(error) }
         let fields = TLVValue.fields([
             0: .uint(UInt64(clamping: duration.components.seconds)), 1: .bytes(verifier.serialized),
             2: discriminator.rawValue.tlv, 3: verifier.iterations.tlv, 4: .bytes(verifier.salt),
@@ -168,10 +176,12 @@ public struct MatterNode: Sendable {
     }
 
     /// Makes the node leave the fabric.
-    public nonisolated(nonsending) func remove() async throws {
+    public nonisolated(nonsending) func remove() async throws(NodeError) {
         let index = try await read(OperationalCredentials.currentFabricIndex, endpoint: 0)
         let response = try await invoke(
             CommandPath(endpoint: 0, cluster: 0x003e, command: 0x0a), fields: .fields([0: index.tlv]))
-        try Commissioning.check(response, step: "RemoveFabric")
+        let code: UInt8?
+        do { code = try response?.field(0).unsigned() } catch { throw NodeError(error) }
+        guard code == 0 else { throw .refused(.failure, clusterCode: code) }
     }
 }

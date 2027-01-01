@@ -69,29 +69,47 @@ public actor MatterController {
 
     /// A session with a commissioned node: the one already open, or a new one.
     func connect(to node: NodeID) async throws -> UInt16 {
-        guard !isStopped else { throw MatterError.closed }
+        guard !isStopped else { throw ProtocolError.notRunning }
         if let session = sessions[node], await layer.isOpen(session) { return session }
-        // Callers that arrive together share the attempt.
-        if let connection = connections[node] { return try await connection.value }
-        let connection = Task { try await openSession(to: node) }
+        // Callers that arrive together share the attempt, which goes on when one of them is cancelled.
+        let connection =
+            connections[node]
+            ?? Task {
+                defer { connections[node] = nil }
+                let session = try await openSession(to: node)
+                sessions[node] = session
+                return session
+            }
         connections[node] = connection
-        defer { connections[node] = nil }
-        let session = try await connection.value
-        sessions[node] = session
-        return session
+        let (end, signal) = AsyncStream.makeStream(of: Never.self)
+        Task {
+            _ = await connection.result
+            signal.finish()
+        }
+        for await _ in end {}
+        try Task.checkCancellation()
+        do { return try await connection.value } catch {
+            throw isStopped ? ProtocolError.notRunning : error
+        }
     }
 
     private func openSession(to node: NodeID) async throws -> UInt16 {
         let fabric = authority.fabric
         let layer = layer
-        if let address = lastAddresses[node],
-            let session = try? await CASE.initiate(to: node, at: address, fabric: fabric, on: layer)
-        {
-            return session
+        var failure: any Error = ProtocolError.notFound
+        if let address = lastAddresses[node] {
+            do { return try await CASE.initiate(to: node, at: address, fabric: fabric, on: layer) } catch {
+                failure = error
+            }
         }
         lastAddresses[node] = nil
+        // Who is there now doesn't know this fabric: the node was reset, unless it moved and is soon found elsewhere.
+        let isReset = failure as? ProtocolError == .sessionRefused(code: StatusReport.noSharedRoot.code)
+        if !isReset { failure = ProtocolError.notFound }
         let found = try await discovery.addresses(of: node, compressedFabricID: fabric.compressedID)
-        let (session, address) = try await Self.firstSuccess(at: found) { address in
+        let (session, address) = try await Self.firstSuccess(
+            at: found, within: isReset ? .seconds(5) : Self.searchTimeout, otherwise: failure
+        ) { address in
             try await CASE.initiate(to: node, at: address, fabric: fabric, on: layer)
         }
         lastAddresses[node] = address
@@ -106,30 +124,37 @@ public actor MatterController {
 
     /// Tries each address as it is found, until one works.
     private static func firstSuccess(
-        at found: AsyncStream<[PeerAddress]>,
-        _ attempt: @escaping @Sendable (PeerAddress) async throws -> UInt16
+        at found: AsyncStream<[PeerAddress]>, within time: Duration = searchTimeout,
+        otherwise failure: any Error = ProtocolError.notFound, _ attempt: (PeerAddress) async throws -> UInt16
     ) async throws -> (UInt16, PeerAddress) {
-        try await withThrowingTaskGroup(of: (UInt16, PeerAddress)?.self) { group in
+        let (queue, feed) = AsyncStream.makeStream(of: [PeerAddress].self)
+        @Sendable func end(after delay: Duration) async {
+            try? await Task.sleep(for: delay)
+            feed.finish()
+        }
+        return try await withThrowingTaskGroup(of: Void.self) { group in
+            defer { group.cancelAll() }
             group.addTask {
-                var tried: Set<PeerAddress> = []
-                var failure: any Error = MatterError.notFound
-                for await addresses in found {
-                    for address in addresses where tried.insert(address).inserted {
-                        do { return (try await attempt(address), address) } catch { failure = error }
-                        // The node itself answered: its other addresses would say the same.
-                        if case MatterError.wrongPasscode = failure { break }
-                        if case MatterError.sessionRefused = failure { throw failure }
+                for await addresses in found { feed.yield(addresses) }
+                feed.finish()
+            }
+            group.addTask { await end(after: time) }
+            var tried: Set<PeerAddress> = []
+            var failure = failure
+            for await addresses in queue {
+                for address in addresses where tried.insert(address).inserted {
+                    do { return (try await attempt(address), address) } catch { failure = error }
+                    // The node itself answered: its other addresses would say the same.
+                    if case ProtocolError.sessionRefused = failure { throw failure }
+                    if case CommissioningError.wrongPasscode = failure {
+                        // Another device can have the same short code, but it would have been heard by then.
+                        group.addTask { await end(after: .seconds(3)) }
+                        break
                     }
                 }
-                throw failure
             }
-            group.addTask {
-                try await Task.sleep(for: searchTimeout)
-                return nil
-            }
-            defer { group.cancelAll() }
-            guard let result = try await group.next(), let result else { throw MatterError.notFound }
-            return result
+            try Task.checkCancellation()
+            throw failure
         }
     }
 
@@ -227,25 +252,41 @@ public actor MatterController {
     ///   - attestation: how the device must prove that it is genuine.
     public func commission(
         code: String, at address: PeerAddress? = nil, as nodeID: NodeID = .random(), attestation: AttestationPolicy
-    ) async throws -> MatterNode {
-        try await commission(SetupPayload(code: code), at: address, as: nodeID, attestation: attestation)
+    ) async throws(CommissioningError) -> MatterNode {
+        let payload: SetupPayload
+        do { payload = try SetupPayload(code: code) } catch { throw .invalidCode(error) }
+        return try await commission(payload, at: address, as: nodeID, attestation: attestation)
     }
 
     /// Adds a device to the fabric.
     public func commission(
         _ payload: SetupPayload, at address: PeerAddress? = nil, as nodeID: NodeID = .random(),
         attestation: AttestationPolicy
-    ) async throws -> MatterNode {
-        guard !isStopped else { throw MatterError.closed }
+    ) async throws(CommissioningError) -> MatterNode {
+        guard nodeID.isOperational else { throw .invalidNodeID }
+        guard !isStopped else { throw .notRunning }
+        do {
+            let session = try await openSession(with: payload, at: address)
+            try await join(as: nodeID, over: session, attestation: attestation)
+        } catch {
+            throw isStopped ? .notRunning : CommissioningError(error)
+        }
+        return node(nodeID)
+    }
+
+    private func openSession(with payload: SetupPayload, at address: PeerAddress?) async throws -> UInt16 {
         let layer = layer
-        let session: UInt16
-        if let address {
-            session = try await PASE.initiate(to: address, passcode: payload.passcode, on: layer)
-        } else {
-            session = try await Self.firstSuccess(at: try await addresses(matching: payload)) { address in
+        if let address { return try await PASE.initiate(to: address, passcode: payload.passcode, on: layer) }
+        do {
+            return try await Self.firstSuccess(at: try await addresses(matching: payload)) { address in
                 try await PASE.initiate(to: address, passcode: payload.passcode, on: layer)
             }.0
+        } catch ProtocolError.notFound {
+            throw CommissioningError.noDeviceFound
         }
+    }
+
+    private func join(as nodeID: NodeID, over session: UInt16, attestation: AttestationPolicy) async throws {
         var steps = Commissioning(client: InteractionClient(layer: layer, session: session))
         do {
             try await steps.join(authority, as: nodeID, policy: attestation)
@@ -254,8 +295,9 @@ public actor MatterController {
             let operational = InteractionClient(layer: layer, session: try await connect(to: nodeID))
             try Commissioning.check(
                 try await operational.invoke(
-                    CommandPath(endpoint: 0, cluster: 0x0030, command: 0x04), fields: .structure([]), isTimed: false),
-                step: "CommissioningComplete")
+                    CommandPath(endpoint: 0, cluster: GeneralCommissioning.id, command: 0x04), fields: .structure([]),
+                    isTimed: false),
+                step: .complete)
         } catch {
             // Undoes everything at once, instead of when the fail-safe expires.
             await steps.abandon()
@@ -264,7 +306,6 @@ public actor MatterController {
             throw error
         }
         await layer.closeSession(session)
-        return node(nodeID)
     }
 
     private func addresses(matching payload: SetupPayload) async throws -> AsyncStream<[PeerAddress]> {

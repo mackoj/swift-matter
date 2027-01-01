@@ -65,6 +65,32 @@ takes the certificates the CSA publishes in its [ledger](https://webui.dcl.csa-i
 A device already used by another controller, such as Apple Home, joins yours too: turn on pairing mode there and use the
 code it shows. `light.openCommissioningWindow()` does the same from here.
 
+### When it fails
+
+Each operation has its errors, and each error is something you can tell your user:
+
+```swift
+do {
+    return try await controller.commission(code: code, attestation: policy)
+} catch {
+    switch error {
+    case .invalidCode(.wrongDigit): show("A digit is wrong: check the code.")
+    case .invalidCode: show("This isn't a Matter code.")
+    case .noDeviceFound: show("No device with this code is waiting. Turn it on, or reset it.")
+    case .wrongPasscode: show("The code is that of another device.")
+    case .notGenuine: show("This device can't prove that it is genuine.")
+    case .alreadyAdded: show("This device is in your home already.")
+    case .tooManyFabrics: show("This device is in too many homes: remove it from one.")
+    case .busy, .noAnswer: show("The device doesn't answer. Try again.")
+    default: show("The device could not be added (\(error)).")
+    }
+}
+```
+
+Reading, writing and commanding throw a `NodeError`. Two of them look alike, and are not: `.unreachable` means that
+nothing was done, and `.noAnswer` that the node stopped answering once it had been asked, and may have done it.
+`.notInFabric` is a node that was reset: add it again.
+
 ## Be a device
 
 ```swift
@@ -109,6 +135,7 @@ for await color in await device.colors(endpoint: 1) {
     case .hue(let hue, let saturation): lamp.show(hue: hue, saturation: saturation)
     case .xy(let x, let y): lamp.show(x: x, y: y)
     case .temperature(let mireds): lamp.show(mireds: mireds)
+    @unknown default: break
     }
 }
 ```

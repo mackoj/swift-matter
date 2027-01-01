@@ -106,11 +106,11 @@ public struct AttributeReport: Hashable, Sendable {
     public var dataVersion: UInt32?
     public var result: Result<TLVValue, InteractionStatus>
 
-    /// The value, or the reason why there is none as a ``MatterError``.
-    public func value<Value: TLVConvertible>(as type: Value.Type = Value.self) throws -> Value {
+    /// The value, or why there is none: ``NodeError/refused(_:clusterCode:)``, or a value of another type.
+    public func value<Value: TLVConvertible>(as type: Value.Type = Value.self) throws(NodeError) -> Value {
         switch result {
-        case .success(let value): return try Value(tlv: value)
-        case .failure(let status): throw MatterError.status(status, clusterCode: nil)
+        case .success(let value): do { return try Value(tlv: value) } catch { throw NodeError(error) }
+        case .failure(let status): throw .refused(status, clusterCode: nil)
         }
     }
 }
@@ -539,14 +539,14 @@ extension MessageLayer {
         let message = try await receive(exchange, timeout: timeout)
         guard message.protocolID == ProtocolID.interactionModel,
             let opcode = InteractionOpcode(rawValue: message.opcode)
-        else { throw MatterError.protocolViolation("unexpected message") }
+        else { throw ProtocolError.violation("unexpected message") }
         if opcode == .statusResponse {
             let status = InteractionStatus(rawValue: try TLVValue(decoding: message.payload).field(0).unsigned())
             guard status == .success, opcodes.contains(.statusResponse) else {
                 throw MatterError.status(status, clusterCode: nil)
             }
         }
-        guard opcodes.contains(opcode) else { throw MatterError.protocolViolation("unexpected message") }
+        guard opcodes.contains(opcode) else { throw ProtocolError.violation("unexpected message") }
         return (opcode, message.payload)
     }
 }

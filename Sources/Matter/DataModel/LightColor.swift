@@ -1,4 +1,5 @@
 /// The color of a light, in one of the forms Matter has for it. The brightness is apart, in ``LevelControl``.
+@nonexhaustive
 public enum LightColor: Hashable, Sendable {
     /// Each from 0 to 254. A hue of 0 is red, a third of the way is green, two thirds are blue, and it is red again. A
     /// saturation of 0 is white.

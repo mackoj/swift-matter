@@ -54,14 +54,14 @@ public struct SetupPayload: Hashable, Sendable {
     }
 
     /// Reads a QR code's text (`MT:…`) or a manual pairing code of 11 or 21 digits, with or without dashes.
-    public init(code: String) throws(MatterError) {
+    public init(code: String) throws(SetupCodeError) {
         if code.hasPrefix("MT:") {
-            guard let bytes = Self.base38Decode(code.dropFirst(3)), bytes.count >= 11 else { throw .invalidSetupCode }
+            guard let bytes = Self.base38Decode(code.dropFirst(3)), bytes.count >= 11 else { throw .unreadable }
             var bits = BitReader(bytes: bytes)
-            guard bits.read(3) == 0 else { throw .invalidSetupCode }
+            guard bits.read(3) == 0 else { throw .unreadable }
             let vendor = VendorID(rawValue: UInt16(bits.read(16)))
             let product = ProductID(rawValue: UInt16(bits.read(16)))
-            guard let flow = Flow(rawValue: UInt8(bits.read(2))) else { throw .invalidSetupCode }
+            guard let flow = Flow(rawValue: UInt8(bits.read(2))) else { throw .unreadable }
             let rendezvous = Rendezvous(rawValue: UInt8(bits.read(8)))
             let discriminator = Discriminator(truncating: bits.read(12))
             self.init(
@@ -71,21 +71,21 @@ public struct SetupPayload: Hashable, Sendable {
         } else {
             let digits = code.filter { $0 != "-" && $0 != " " }.compactMap { $0.isASCII ? $0.wholeNumberValue : nil }
             guard digits.count == 11 || digits.count == 21,
-                digits.count == code.filter({ $0 != "-" && $0 != " " }).count,
-                Self.checkDigit(digits.dropLast()) == digits.last
-            else { throw .invalidSetupCode }
+                digits.count == code.count(where: { $0 != "-" && $0 != " " })
+            else { throw .unreadable }
+            guard Self.checkDigit(digits.dropLast()) == digits.last else { throw .wrongDigit }
             func number(_ range: Range<Int>) -> UInt32 { digits[range].reduce(0) { $0 * 10 + UInt32($1) } }
             let (first, middle, last) = (number(0..<1), number(1..<6), number(6..<10))
             let isLong = first & 4 != 0
             guard first < 8, middle <= 0xffff, last <= 0x1fff, isLong == (digits.count == 21) else {
-                throw .invalidSetupCode
+                throw .unreadable
             }
             var vendor: UInt32 = 0
             var product: UInt32 = 0
             if isLong {
                 vendor = number(10..<15)
                 product = number(15..<20)
-                guard vendor <= 0xffff, product <= 0xffff else { throw .invalidSetupCode }
+                guard vendor <= 0xffff, product <= 0xffff else { throw .unreadable }
             }
             // The 4 upper bits of the discriminator, then 8 unknown ones.
             let short = UInt32(first & 3) << 2 | middle >> 14

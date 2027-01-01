@@ -74,7 +74,7 @@ struct InteractionClient: Sendable {
             items += values.map { WriteRequest.Item(path: path, appends: true, value: $0) }
         }
         let request = WriteRequest(items: items).encoded
-        guard request.count <= ReportData.budget else { throw MatterError.status(.resourceExhausted, clusterCode: nil) }
+        guard request.count <= ReportData.budget else { throw ProtocolError.tooLarge }
         try await withExchange { exchange in
             try await layer.send(exchange, .writeRequest, request)
             let response = try WriteResponse(await layer.expect(exchange, .writeResponse, timeout: timeout).payload)
@@ -94,7 +94,7 @@ struct InteractionClient: Sendable {
             let request = InvokeRequest(items: [.init(path: path, fields: fields)], isTimed: isTimed)
             try await layer.send(exchange, .invokeRequest, request.encoded)
             let response = try InvokeResponse(await layer.expect(exchange, .invokeResponse, timeout: timeout).payload)
-            guard let item = response.items.first else { throw MatterError.protocolViolation("empty response") }
+            guard let item = response.items.first else { throw ProtocolError.violation("empty response") }
             switch item.result {
             case .success(let fields): return fields
             case .failure(let code) where code.status == .success: return nil
