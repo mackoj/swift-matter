@@ -28,8 +28,8 @@ private let loopbacks: [String] = {
         // Then
         #expect(request == Datagram(bytes: [1, 2], address: PeerAddress(host: host, port: client.localPort)))
         #expect(response == Datagram(bytes: [3], address: PeerAddress(host: host, port: server.localPort)))
-        try await client.close()
-        try await server.close()
+        await client.close()
+        await server.close()
     }
 
     @Test func aMulticastAddressReachesThoseThatListen() async throws {
@@ -62,8 +62,8 @@ private let loopbacks: [String] = {
 
         // Then
         #expect(await received.next()?.bytes == [3])
-        try await client.close()
-        try await server.close()
+        await client.close()
+        await server.close()
     }
 
     @Test func scopedAddressesRoundTrip() throws {
@@ -101,6 +101,19 @@ private let loopbacks: [String] = {
         #expect(member.subtypes == ["_I87E1B004E235A130"])
     }
 
+    @Test func aClosedTransportGivesItsPortBack() async throws {
+        // Given
+        let transport = try await UDPTransport()
+        await #expect(throws: (any Error).self) { try await UDPTransport(port: transport.localPort) }
+
+        // When
+        await transport.close()
+
+        // Then
+        for await _ in transport.datagrams {}
+        await (try await UDPTransport(port: transport.localPort)).close()
+    }
+
     /// Over the sockets of the host's loopback, with a known address.
     @Test func aDeviceIsCommissionedOverUDP() async throws {
         // Given
@@ -112,11 +125,9 @@ private let loopbacks: [String] = {
             configuration: configuration, endpoints: [.onOffLight(id: 1)],
             attestation: MatterTestCredentials.deviceAttestation(), transport: socket, discovery: NoDiscovery(),
             storage: InMemoryStorage())
-        try await device.start()
-        let controller = MatterController(
+        let controller = await MatterController(
             authority: try FabricAuthority(vendorID: .test), transport: try await UDPTransport(),
             discovery: NoDiscovery())
-        await controller.start()
 
         // When
         let light = try await controller.commission(
@@ -137,4 +148,5 @@ private struct NoDiscovery: MatterDiscovery {
     func addresses(of node: NodeID, compressedFabricID: UInt64) -> AsyncStream<[PeerAddress]> {
         AsyncStream { $0.finish() }
     }
+    func close() {}
 }

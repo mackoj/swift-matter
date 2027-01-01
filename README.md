@@ -24,9 +24,8 @@ import MatterNIO
 // Who you are. Create it once, and keep `authority.encoded()` somewhere safe such as the Keychain.
 let authority = try FabricAuthority(vendorID: .test)
 
-let controller = MatterController(
+let controller = await MatterController(
     authority: authority, transport: try await UDPTransport(), discovery: try await MulticastDiscovery())
-await controller.start()
 
 // The QR code or the digits printed on the device. Keep `light.id` to find it again with `controller.node(_:)`.
 let light = try await controller.commission(code: "34970112332", attestation: policy)
@@ -43,6 +42,11 @@ for try await start in light.events(of: BasicInformation.StartUp.self, endpoint:
     print("the light started, with version", start.softwareVersion)
 }
 ```
+
+Create the controller when your app starts, and keep it: it works from then on. `await controller.stop()` ends the
+subscriptions and closes the sockets. So does letting go of the controller, its nodes and their streams. To begin again, as
+when an app comes back to the foreground, create another one: it finds the nodes again with `controller.node(_:)`. Each
+controller and each device needs a transport and a discovery of its own.
 
 A group of devices takes one message, so that its lights change together:
 
@@ -106,7 +110,6 @@ let device = try await MatterDevice(
     configuration: configuration, endpoints: [.onOffLight(id: 1), .temperatureSensor(id: 2)],
     attestation: MatterTestCredentials.deviceAttestation(),
     transport: UDPTransport(port: UDPTransport.matterPort), discovery: MulticastDiscovery(), storage: storage)
-try await device.start()
 print("Scan or type:", configuration.setupPayload.qrCode ?? "", configuration.setupPayload.manualCode)
 
 // From the world to Matter.
@@ -221,11 +224,9 @@ import Testing
         configuration: configuration, endpoints: [.onOffLight(id: 1)],
         attestation: MatterTestCredentials.deviceAttestation(),
         transport: network.transport(), discovery: network.discovery, storage: InMemoryStorage())
-    try await device.start()
-    let controller = MatterController(
+    let controller = await MatterController(
         authority: try FabricAuthority(vendorID: .test), transport: await network.transport(),
         discovery: network.discovery)
-    await controller.start()
 
     let light = try await controller.commission(
         configuration.setupPayload, attestation: MatterTestCredentials.attestationPolicy)

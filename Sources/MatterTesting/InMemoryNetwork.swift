@@ -6,7 +6,7 @@ public import Matter
 ///
 /// ```swift
 /// let network = InMemoryNetwork()
-/// let controller = MatterController(
+/// let controller = await MatterController(
 ///     authority: authority, transport: await network.transport(), discovery: network.discovery)
 /// ```
 public actor InMemoryNetwork {
@@ -21,7 +21,8 @@ public actor InMemoryNetwork {
     /// Finds the nodes that advertise themselves on this network.
     public nonisolated let discovery = InMemoryDiscovery()
 
-    private var receivers: [PeerAddress: AsyncStream<Datagram>.Continuation] = [:]
+    private var receivers: [PeerAddress: (id: Int, continuation: AsyncStream<Datagram>.Continuation)] = [:]
+    private var nextReceiver = 0
     /// The multicast addresses each node listens to.
     private var memberships: [PeerAddress: Set<String>] = [:]
     private var delivery: @Sendable (Int) -> Delivery = { _ in .once }
@@ -40,8 +41,9 @@ public actor InMemoryNetwork {
         let free = (1...UInt16.max).first { receivers[PeerAddress(host: "::1", port: $0)] == nil }
         let address = PeerAddress(host: "::1", port: port ?? free ?? 1)
         let (stream, continuation) = AsyncStream.makeStream(of: Datagram.self)
-        receivers[address] = continuation
-        return InMemoryTransport(network: self, address: address, datagrams: stream)
+        nextReceiver += 1
+        receivers[address] = (nextReceiver, continuation)
+        return InMemoryTransport(network: self, id: nextReceiver, address: address, datagrams: stream)
     }
 
     /// Makes the network lose or repeat what is sent from now on.
@@ -68,22 +70,32 @@ public actor InMemoryNetwork {
         let destinations =
             receivers[datagram.address].map { [$0] }
             ?? memberships.filter { $0.value.contains(datagram.address.host) }.compactMap { receivers[$0.key] }
-        for destination in destinations { for _ in 0..<copies { destination.yield(received) } }
+        for destination in destinations { for _ in 0..<copies { destination.continuation.yield(received) } }
     }
 
     fileprivate func listen(_ address: PeerAddress, to hosts: Set<String>) { memberships[address] = hosts }
+
+    /// Disconnects a node, unless another has taken its port.
+    fileprivate func close(_ id: Int, at address: PeerAddress) {
+        guard let receiver = receivers[address], receiver.id == id else { return }
+        receiver.continuation.finish()
+        receivers[address] = nil
+        memberships[address] = nil
+    }
 }
 
 /// A node's place on an ``InMemoryNetwork``, from ``InMemoryNetwork/transport(port:)``.
 public struct InMemoryTransport: MatterTransport {
     private let network: InMemoryNetwork
+    private let id: Int
     /// Where the other nodes of the network reach this one.
     public let address: PeerAddress
     public let datagrams: AsyncStream<Datagram>
     public var localPort: UInt16 { address.port }
 
-    fileprivate init(network: InMemoryNetwork, address: PeerAddress, datagrams: AsyncStream<Datagram>) {
+    fileprivate init(network: InMemoryNetwork, id: Int, address: PeerAddress, datagrams: AsyncStream<Datagram>) {
         self.network = network
+        self.id = id
         self.address = address
         self.datagrams = datagrams
     }
@@ -95,4 +107,6 @@ public struct InMemoryTransport: MatterTransport {
     public nonisolated(nonsending) func listen(to multicastHosts: Set<String>) async throws {
         await network.listen(address, to: multicastHosts)
     }
+
+    public nonisolated(nonsending) func close() async { await network.close(id, at: address) }
 }

@@ -51,7 +51,7 @@ public actor MatterGroups {
     /// Restores the groups made before.
     ///
     /// - Parameters:
-    ///   - controller: it must be started.
+    ///   - controller: the one that commands the groups.
     ///   - storage: a place for the groups alone, with their keys. One `MatterGroups` at a time may use it. When it is lost,
     ///     make new groups.
     public init(controller: MatterController, storage: any MatterStorage) async throws {
@@ -244,6 +244,7 @@ public actor MatterGroups {
         _ cluster: ClusterID, _ command: CommandID, fields: TLVValue, on group: MatterGroup
     ) async throws {
         let secret = try secret(of: group)
+        guard await !controller.isStopped else { throw NodeError.notRunning }
         guard counter < .max else { throw GroupError.countersExhausted }
         let counter = counter
         self.counter += 1

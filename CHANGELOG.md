@@ -28,6 +28,11 @@
 - **Breaking:** the public enums that can gain a case are `@nonexhaustive`: a `switch` needs `@unknown default`.
 - A wrong passcode is told within seconds, instead of "not found" after 45. Cancelling a read or an addition ends it at
   once, and so does `stop()`.
+- **Breaking:** creating a `MatterController` or a `MatterDevice` starts it, so that `start()` is gone and can't be
+  forgotten. They stop with `stop()` or when nothing holds them anymore, nor their streams.
+- **Breaking:** a controller and a device own their `MatterTransport` and their `MatterDiscovery`, which have a `close()`
+  for the end: give each its own. Their sockets used to stay open. `MulticastDiscovery.shutdown()` is now `close()`.
+- A stopped controller throws `NodeError.notRunning`, and a stopped device `MatterError.notRunning`.
 - Swift 6.2.3 or later.
 
 Fixed: a command or a write too large for a message stopped the program. It throws `MatterError.protocolViolation`.

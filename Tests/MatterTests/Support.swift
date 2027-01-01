@@ -25,8 +25,8 @@ extension InMemoryNetwork {
     func replay(_ datagram: Datagram) { deliver(datagram, from: PeerAddress(host: "::1", port: 9)) }
 }
 
-/// Keeps devices alive as long as the test.
+/// Keeps devices and controllers alive as long as the test.
 actor Keeper {
-    private var kept: [MatterDevice] = []
-    func keep(_ device: MatterDevice) { kept.append(device) }
+    private var kept: [any Actor] = []
+    func keep(_ node: any Actor) { kept.append(node) }
 }

@@ -35,6 +35,9 @@ public actor InMemoryDiscovery: MatterDiscovery {
         }
     }
 
+    /// Does nothing: the other nodes of the network use it too.
+    public func close() {}
+
     /// What `find` takes from the advertisements of each node, now and each time one of them changes.
     private func watch<Found: Sendable>(
         _ find: @escaping @Sendable (UInt16, [MatterAdvertisement]) -> [Found]

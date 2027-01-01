@@ -29,9 +29,8 @@ private func addADevice(
 private func controlADevice(policy: AttestationPolicy) async throws {
     let authority = try FabricAuthority(vendorID: .test)
 
-    let controller = MatterController(
+    let controller = await MatterController(
         authority: authority, transport: try await UDPTransport(), discovery: try await MulticastDiscovery())
-    await controller.start()
 
     let light = try await controller.commission(code: "34970112332", attestation: policy)
 
@@ -77,7 +76,6 @@ private func beADevice(storage: any MatterStorage) async throws {
         configuration: configuration, endpoints: [.onOffLight(id: 1), .temperatureSensor(id: 2)],
         attestation: MatterTestCredentials.deviceAttestation(),
         transport: UDPTransport(port: UDPTransport.matterPort), discovery: MulticastDiscovery(), storage: storage)
-    try await device.start()
     print("Scan or type:", configuration.setupPayload.qrCode ?? "", configuration.setupPayload.manualCode)
 
     try await device.set(TemperatureMeasurement.measuredValue, to: .celsius(21.5), endpoint: 2)
@@ -136,6 +134,7 @@ private struct NoDiscovery: MatterDiscovery {
     func addresses(of node: NodeID, compressedFabricID: UInt64) -> AsyncStream<[PeerAddress]> {
         AsyncStream { $0.finish() }
     }
+    func close() {}
 }
 
 @Suite(.timeLimit(.minutes(1))) struct ReadmeTests {
@@ -148,11 +147,9 @@ private struct NoDiscovery: MatterDiscovery {
             configuration: configuration, endpoints: [.onOffLight(id: 1)],
             attestation: MatterTestCredentials.deviceAttestation(),
             transport: network.transport(), discovery: network.discovery, storage: InMemoryStorage())
-        try await device.start()
-        let controller = MatterController(
+        let controller = await MatterController(
             authority: try FabricAuthority(vendorID: .test), transport: await network.transport(),
             discovery: network.discovery)
-        await controller.start()
 
         let light = try await controller.commission(
             configuration.setupPayload, attestation: MatterTestCredentials.attestationPolicy)
@@ -181,11 +178,9 @@ private struct NoDiscovery: MatterDiscovery {
         let device = try await MatterDevice(
             configuration: configuration, endpoints: [fan], attestation: MatterTestCredentials.deviceAttestation(),
             transport: socket, discovery: NoDiscovery(), storage: NoStorage())
-        try await device.start()
-        let controller = MatterController(
+        let controller = await MatterController(
             authority: try FabricAuthority(vendorID: .test), transport: try await UDPTransport(),
             discovery: NoDiscovery())
-        await controller.start()
         let node = try await controller.commission(
             configuration.setupPayload, at: PeerAddress(host: "127.0.0.1", port: socket.localPort),
             attestation: MatterTestCredentials.attestationPolicy)

@@ -85,7 +85,6 @@ public enum DeviceDescriptionError: Error, Hashable, Sendable {
 /// let device = try await MatterDevice(
 ///     configuration: configuration, endpoints: [.onOffLight(id: 1)], attestation: attestation,
 ///     transport: transport, discovery: discovery, storage: storage)
-/// try await device.start()
 /// for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) { led.isOn = isOn }
 /// ```
 public actor MatterDevice {
@@ -179,43 +178,46 @@ public actor MatterDevice {
     var lightTimers: [EndpointID: Task<Void, Never>] = [:]
     private var identifying: [EndpointID: Task<Void, Never>] = [:]
     private var saving: Task<Void, any Error>?
-    private var isStarted = false
+    private var isStopped = false
 
     static let accessControlPath = AttributePath(endpoint: 0, cluster: 0x001f, attribute: 0x0000)
 
-    /// Restores the device from `storage`. Call ``start()`` to make it reachable.
+    /// Restores the device from `storage`, and makes it reachable. Without a fabric, it waits to be commissioned for
+    /// ``DeviceConfiguration/commissioningTimeout``.
     ///
-    /// Throws a ``DeviceDescriptionError`` when the endpoints contradict each other.
+    /// Throws a ``DeviceDescriptionError`` when the endpoints contradict each other, ``MatterError/invalidState`` when what
+    /// is stored can't be read, and the errors of `storage` and `discovery`.
+    ///
+    /// - Parameters:
+    ///   - configuration: what the device says about itself.
+    ///   - endpoints: its functions, such as a light. Endpoint 0 is the device itself.
+    ///   - attestation: what proves that it is genuine.
+    ///   - transport: a transport of its own, which it closes in the end, and also when this throws.
+    ///   - discovery: a discovery of its own, which it closes in the end, and also when this throws.
+    ///   - storage: where its state is kept.
     public init(
         configuration: DeviceConfiguration, endpoints: [DeviceEndpoint], attestation: DeviceAttestation,
         transport: any MatterTransport, discovery: any MatterDiscovery, storage: any MatterStorage
     ) async throws {
+        let prepared: (endpoints: [EndpointID: DeviceEndpoint], verifier: PasscodeVerifier, state: [UInt8]?)
+        do {
+            prepared = (
+                try Self.checked(endpoints, configuration), try PasscodeVerifier(passcode: configuration.passcode),
+                try await storage.load()
+            )
+        } catch {
+            await transport.close()
+            await discovery.close()
+            throw error
+        }
         self.configuration = configuration
         self.attestation = attestation
         self.discovery = discovery
         self.storage = storage
         port = transport.localPort
         layer = MessageLayer(transport: transport, parameters: configuration.sessionParameters)
-        defaultVerifier = try PasscodeVerifier(passcode: configuration.passcode)
-
-        var all: [EndpointID: DeviceEndpoint] = [:]
-        for endpoint in [Self.rootEndpoint(configuration, others: endpoints)] + endpoints {
-            guard all.updateValue(endpoint, forKey: endpoint.id) == nil else {
-                throw DeviceDescriptionError.endpointUsedTwice(endpoint.id)
-            }
-            var clusters: Set<ClusterID> = [Descriptor.id]
-            for cluster in endpoint.clusters {
-                if let problem = cluster.problem { throw problem }
-                guard clusters.insert(cluster.id).inserted else {
-                    throw DeviceDescriptionError.clusterUsedTwice(cluster.id, endpoint: endpoint.id)
-                }
-            }
-        }
-        self.endpoints = all.mapValues { endpoint in
-            var endpoint = endpoint
-            endpoint.clusters.append(Self.descriptor(of: endpoint.id, in: all))
-            return endpoint
-        }
+        defaultVerifier = prepared.verifier
+        self.endpoints = prepared.endpoints
         for endpoint in self.endpoints.values {
             for cluster in endpoint.clusters {
                 versions[AttributePath(endpoint: endpoint.id, cluster: cluster.id)] = .random(in: 0 ... .max)
@@ -226,21 +228,53 @@ public actor MatterDevice {
                 }
             }
         }
-        if let bytes = try await storage.load() { try restore(bytes) }
-        applyStartUp()
-        rebootCount &+= 1
+        do {
+            if let bytes = prepared.state { try restore(bytes) }
+            applyStartUp()
+            rebootCount &+= 1
+            try await start()
+        } catch {
+            await close()
+            throw error
+        }
+    }
+
+    /// The endpoints by number, with the one of the device itself. Throws for those that contradict each other.
+    private static func checked(
+        _ endpoints: [DeviceEndpoint], _ configuration: DeviceConfiguration
+    ) throws(DeviceDescriptionError) -> [EndpointID: DeviceEndpoint] {
+        var all: [EndpointID: DeviceEndpoint] = [:]
+        for endpoint in [rootEndpoint(configuration, others: endpoints)] + endpoints {
+            guard all.updateValue(endpoint, forKey: endpoint.id) == nil else { throw .endpointUsedTwice(endpoint.id) }
+            var clusters: Set<ClusterID> = [Descriptor.id]
+            for cluster in endpoint.clusters {
+                if let problem = cluster.problem { throw problem }
+                guard clusters.insert(cluster.id).inserted else {
+                    throw .clusterUsedTwice(cluster.id, endpoint: endpoint.id)
+                }
+            }
+        }
+        return all.mapValues { endpoint in
+            var endpoint = endpoint
+            endpoint.clusters.append(descriptor(of: endpoint.id, in: all))
+            return endpoint
+        }
+    }
+
+    deinit {
+        guard !isStopped else { return }
+        Task { [layer, discovery] in
+            await layer.stop()
+            await discovery.close()
+        }
     }
 
     // MARK: Life
 
-    /// Starts to answer, and to advertise the device. A device without a fabric waits to be commissioned, for
-    /// ``DeviceConfiguration/commissioningTimeout``.
-    public func start() async throws {
-        guard !isStarted else { return }
+    private func start() async throws {
         record(BasicInformation.StartUp(softwareVersion: configuration.softwareVersion))
         // Why it started is unknown.
         record(.fields([0: .uint(0)]), at: Self.bootReasonPath)
-        isStarted = true
         await layer.start(
             handler: { [weak self] exchange, message in await self?.handle(message, on: exchange) },
             groupHandler: { [weak self] message in await self?.handle(message) })
@@ -252,13 +286,21 @@ public actor MatterDevice {
         try await advertise()
     }
 
-    /// Closes the sessions and stops advertising. The device can't be started again.
+    /// Tells the controllers that the device leaves, then closes the sessions and the sockets. Create another device to
+    /// begin again: this one then throws ``MatterError/notRunning``.
+    ///
+    /// A device also stops when nothing holds it anymore, like one that is unplugged. The streams of its values hold it.
     public func stop() async {
-        if isStarted {
-            record(BasicInformation.ShutDown())
-            await reportLast(BasicInformation.ShutDown.self) { _ in true }
-            if configuration.savesEventLog { try? await save() }
-        }
+        guard !isStopped else { return }
+        record(BasicInformation.ShutDown())
+        await reportLast(BasicInformation.ShutDown.self) { _ in true }
+        if configuration.savesEventLog { try? await save() }
+        await close()
+    }
+
+    private func close() async {
+        guard !isStopped else { return }
+        isStopped = true
         window?.timer?.cancel()
         failSafe?.timer?.cancel()
         for id in subscriptions.keys { subscriptions[id]?.timer?.cancel() }
@@ -271,7 +313,12 @@ public actor MatterDevice {
         colorObservers = [:]
         try? await discovery.advertise([], port: port)
         await layer.stop()
+        await discovery.close()
         _ = await saving?.result
+    }
+
+    func checkIsRunning() throws(MatterError) {
+        if isStopped { throw .notRunning }
     }
 
     /// The fabrics the device belongs to.
@@ -279,6 +326,7 @@ public actor MatterDevice {
 
     /// Lets another controller commission the device with its printed code, such as after a press on a button.
     public func openCommissioningWindow(for duration: Duration = .seconds(900)) async throws {
+        try checkIsRunning()
         openWindow(
             verifier: defaultVerifier, discriminator: configuration.discriminator, opener: nil, for: duration)
         try await advertise()
@@ -286,6 +334,7 @@ public actor MatterDevice {
 
     /// Leaves every fabric, and waits to be commissioned again.
     public func factoryReset() async throws {
+        try checkIsRunning()
         failSafe?.timer?.cancel()
         failSafe = nil
         for fabric in fabrics { try await removeFabric(fabric.index, keeping: nil) }
@@ -321,6 +370,7 @@ public actor MatterDevice {
     public func set<C: Cluster, Value>(
         _ attribute: Attribute<C, Value>, to value: Value, endpoint: EndpointID
     ) async throws {
+        try checkIsRunning()
         let path = AttributePath(attribute, endpoint: endpoint)
         guard values[path] != nil else { throw InteractionStatus.unsupportedAttribute }
         if path.cluster == OnOff.id, path.attribute == OnOff.onOff.id, let isOn = value as? Bool {
@@ -345,9 +395,8 @@ public actor MatterDevice {
             let id = nextObserver
             nextObserver += 1
             observers[id] = (path, continuation)
-            continuation.onTermination = { [weak self] _ in
-                Task { await self?.removeObserver(id) }
-            }
+            // It holds the device for as long as someone listens.
+            continuation.onTermination = { _ in Task { await self.removeObserver(id) } }
             continuation.yield(value)
         } else {
             continuation.finish()
@@ -412,6 +461,7 @@ public actor MatterDevice {
     /// The device remembers 64 events, and forgets the oldest of the least important first. See
     /// ``DeviceConfiguration/savesEventLog`` to keep them through a restart.
     public func send<Event: ClusterEvent>(_ event: Event, endpoint: EndpointID) async throws {
+        try checkIsRunning()
         let path = EventPath(Event.self, endpoint: endpoint)
         guard server(at: path) != nil else { throw InteractionStatus.unsupportedEvent }
         let fields = event.tlv
@@ -429,7 +479,7 @@ public actor MatterDevice {
     func record(_ fields: TLVValue, at path: EventPath, fabric: FabricIndex? = nil) {
         guard let server = server(at: path) else { return }
         eventLog.append(path, fields, priority: server.priority, uptime: uptime, fabric: fabric)
-        if isStarted, eventLog.needsReserve { Task { try? await save() } }
+        if !isStopped, eventLog.needsReserve { Task { try? await save() } }
         guard let entry = eventLog.entries.last else { return }
         for (id, subscription) in subscriptions
         where subscription.request.events.contains(where: { $0.isUrgent && $0.covers(path) })
@@ -488,7 +538,7 @@ public actor MatterDevice {
     }
 
     func advertise() async throws {
-        guard isStarted else { return }
+        guard !isStopped else { return }
         var advertisements = fabrics.map {
             MatterAdvertisement.operational(compressedFabricID: $0.compressedID, nodeID: $0.nodeID)
         }

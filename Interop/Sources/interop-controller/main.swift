@@ -35,10 +35,9 @@ func check(_ condition: Bool, _ step: String) throws {
 }
 
 func run() async throws {
-    let controller = MatterController(
+    let controller = await MatterController(
         authority: try FabricAuthority(vendorID: .test), transport: try await UDPTransport(),
         discovery: try await MulticastDiscovery())
-    await controller.start()
 
     let light = try await controller.commission(
         code: CommandLine.arguments[1], attestation: MatterTestCredentials.attestationPolicy)
@@ -125,10 +124,9 @@ func run() async throws {
     try check(try await light.read(list, endpoint: 0).count == entries.count + 1, "write a list")
 
     // A second controller joins with the one-time code, over a timed command.
-    let other = MatterController(
+    let other = await MatterController(
         authority: try FabricAuthority(vendorID: .test), transport: try await UDPTransport(),
         discovery: try await MulticastDiscovery())
-    await other.start()
     let shared = try await other.commission(
         try await light.openCommissioningWindow(), attestation: MatterTestCredentials.attestationPolicy)
     try check(try await shared.read(OnOff.onOff, endpoint: 1) == true, "share with a second controller")

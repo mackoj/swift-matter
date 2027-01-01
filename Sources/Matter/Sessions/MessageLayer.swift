@@ -111,6 +111,7 @@ actor MessageLayer {
         }
     }
 
+    /// Closes every session, then the transport.
     func stop() async {
         guard !isStopped else { return }
         for id in Array(sessions.keys) { await closeSession(id) }
@@ -120,6 +121,7 @@ actor MessageLayer {
         handler = nil
         resumptions = []
         for exchange in Array(exchanges.keys) { remove(exchange, failure: .closed) }
+        await transport.close()
     }
 
     // MARK: Sessions
