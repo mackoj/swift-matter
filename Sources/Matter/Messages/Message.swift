@@ -135,6 +135,7 @@ enum SecureChannelOpcode: UInt8 {
     case sigma1 = 0x30
     case sigma2 = 0x31
     case sigma3 = 0x32
+    case sigma2Resume = 0x33
     case statusReport = 0x40
 }
 

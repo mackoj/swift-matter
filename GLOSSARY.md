@@ -14,6 +14,7 @@ The terms of the Matter specification, as this package uses them.
   **Event**: something that happened in a cluster, which the device remembers for a while.
 - **Interaction**: a read, a write, an invoke or a subscription.
 - **Session**: an encrypted channel between two nodes, opened with a passcode (PASE) or certificates (CASE).
+- **Resumption**: opening a CASE session from the secret of the last one, instead of certificates.
 - **Exchange**: a request and its answers within a session.
 - **Fail-safe**: the timer that undoes an unfinished commissioning.
 - **Attestation**: how a device proves that it is a genuine product.

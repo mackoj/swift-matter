@@ -1,8 +1,9 @@
 // Commissions one of the SDK's example lights and uses it.
 //
-//     interop-controller <setup code> [groups]
+//     interop-controller <setup code> [groups | resume]
 //
-// With `groups`, it commands the light as a member of a group instead.
+// With `groups`, it commands the light as a member of a group instead. With `resume`, it comes back to the light after
+// a restart, which the standard input announces with a line.
 import Foundation
 import Matter
 import MatterNIO
@@ -33,6 +34,7 @@ func run() async throws {
         code: CommandLine.arguments[1], attestation: MatterTestCredentials.attestationPolicy)
     print("ok commission, with attestation")
     if CommandLine.arguments.last == "groups" { return try await useGroups(light, controller) }
+    if CommandLine.arguments.last == "resume" { return try await comeBack(to: light, controller) }
 
     try await light.invoke(OnOff.Off(), endpoint: 1)
     try check(try await light.read(OnOff.onOff, endpoint: 1) == false, "command and read")
@@ -108,6 +110,21 @@ func run() async throws {
     try check(try await shared.read(OnOff.onOff, endpoint: 1) == true, "remove the first fabric")
     await controller.stop()
     await other.stop()
+}
+
+/// The light keeps what it takes to resume across restarts.
+func comeBack(to light: MatterNode, _ controller: MatterController) async throws {
+    try await light.invoke(OnOff.On(), endpoint: 1)
+    print("ready for the restart")
+    _ = readLine()
+    for _ in 1...3 {
+        // The first attempt can still use the session that the light lost.
+        guard let isOn = try? await light.read(OnOff.onOff, endpoint: 1) else { continue }
+        print("ok come back, light on:", isOn)
+        await controller.stop()
+        return
+    }
+    throw Failure(step: "come back")
 }
 
 /// One message commands a group, and nothing answers it.

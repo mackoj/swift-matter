@@ -2,7 +2,8 @@ import Crypto
 
 /// Opens a session between two nodes of a fabric, each proving who it is with its certificate (section 4.14.2).
 ///
-/// A request to resume an earlier session gets a full handshake, which the specification allows.
+/// Two nodes that did so before resume instead: they only prove that they still know the secret of that session. Either
+/// can have forgotten it, and then the full handshake takes place.
 enum CASE {
     private static let timeout = Duration.seconds(30)
 
@@ -11,6 +12,8 @@ enum CASE {
         var certificate: MatterCertificate
         var intermediate: MatterCertificate?
         var signature: [UInt8]
+        /// What the responder will call this session if it is resumed.
+        var resumptionID: [UInt8]?
 
         init(fabric: Fabric, ownKey: [UInt8], peerKey: [UInt8]) throws {
             certificate = fabric.certificate
@@ -28,6 +31,7 @@ enum CASE {
             certificate = try MatterCertificate(encoded: tlv.field(1).octets())
             intermediate = try tlv[2].map { try MatterCertificate(encoded: $0.octets()) }
             signature = try tlv.field(3).octets(count: 64)
+            resumptionID = try tlv[4]?.octets(count: 16)
             try MatterCertificate.verify(node: certificate, intermediate: intermediate, root: fabric.root)
             guard certificate.fabricID == fabric.fabricID,
                 SigningKey.isValid(
@@ -57,6 +61,12 @@ enum CASE {
         func peer(on fabric: Fabric) -> SessionPeer {
             .node(certificate.nodeID!, fabric: fabric.index, authenticatedTags: certificate.authenticatedTags)
         }
+
+        func resumption(_ id: [UInt8], secret: [UInt8], on fabric: Fabric) -> Resumption {
+            Resumption(
+                id: id, secret: secret, certificate: fabric.certificate, node: certificate.nodeID!,
+                authenticatedTags: certificate.authenticatedTags)
+        }
     }
 
     private static func sharedSecret(_ key: P256.KeyAgreement.PrivateKey, _ peer: [UInt8]) throws -> [UInt8] {
@@ -71,6 +81,7 @@ enum CASE {
     ) async throws -> UInt16 {
         let localID = await layer.reserveSessionID()
         let exchange = await layer.openUnsecured(to: address)
+        let resumption = await layer.resumption(with: node, as: fabric.certificate)
         do {
             let random = randomBytes(32)
             let ephemeral = P256.KeyAgreement.PrivateKey()
@@ -79,12 +90,22 @@ enum CASE {
             let sigma1 = TLVValue.fields([
                 1: .bytes(random), 2: .uint(UInt64(localID)),
                 3: .bytes(fabric.destinationID(node: node, initiatorRandom: random)), 4: .bytes(ownKey),
-                5: layer.parameters.tlv,
+                5: layer.parameters.tlv, 6: resumption.map { .bytes($0.id) },
+                7: try resumption.map { .bytes(try $0.proof(.request, random: random, id: $0.id)) },
             ]).encoded()
             try await layer.send(exchange, .sigma1, sigma1)
 
-            let sigma2 = try await layer.expect(exchange, .sigma2, timeout: timeout)
+            let answer = try await layer.expect(
+                exchange, anyOf: resumption == nil ? [.sigma2] : [.sigma2, .sigma2Resume], timeout: timeout)
+            let sigma2 = answer.payload
             let tlv = try TLVValue(decoding: sigma2)
+            if let resumption, answer.isSecureChannel(.sigma2Resume) {
+                try await finish(
+                    resumption, answer: tlv, random: random, exchange: exchange, localID: localID, address: address,
+                    fabric: fabric, on: layer)
+                await layer.close(exchange)
+                return localID
+            }
             let peerKey = try tlv.field(3).octets(count: 65)
             let secret = try sharedSecret(ephemeral, peerKey)
             let sigma2Key = MatterCrypto.hkdf(
@@ -120,13 +141,43 @@ enum CASE {
                     localID: localID, peerID: try tlv.field(2).unsigned(), peer: credentials.peer(on: fabric),
                     localNode: fabric.nodeID, keys: SessionKeys(derived: keys), isInitiator: true,
                     parameters: try SessionParameters(tlv: tlv[5]), address: address))
+            if let id = credentials.resumptionID {
+                await layer.remember(credentials.resumption(id, secret: secret, on: fabric))
+            }
             await layer.close(exchange)
             return localID
         } catch {
+            // Silence says nothing of what the peer remembers. Any other failure makes the next attempt a full handshake.
+            if let resumption, error as? MatterError != .timeout { await layer.forget(resumption) }
             await layer.release(sessionID: localID)
             await layer.close(exchange)
             throw error
         }
+    }
+
+    /// Opens the session that the responder agreed to resume.
+    private static func finish(
+        _ resumption: Resumption, answer: TLVValue, random: [UInt8], exchange: Exchange, localID: UInt16,
+        address: PeerAddress, fabric: Fabric, on layer: MessageLayer
+    ) async throws {
+        let session: SecureSession
+        var next = resumption
+        do {
+            next.id = try answer.field(1).octets(count: 16)
+            guard
+                resumption.isValid(try answer.field(2).octets(count: 16), of: .answer, random: random, id: next.id)
+            else { throw MatterError.protocolViolation("the peer does not know the session it resumes") }
+            session = SecureSession(
+                localID: localID, peerID: try answer.field(3).unsigned(), peer: resumption.peer(on: fabric),
+                localNode: fabric.nodeID, keys: resumption.sessionKeys(random: random), isInitiator: true,
+                parameters: try SessionParameters(tlv: answer[4]), address: address)
+        } catch {
+            try? await layer.send(exchange, .statusReport, StatusReport.invalidParameter.encoded)
+            throw error
+        }
+        try await layer.send(exchange, .statusReport, StatusReport.established.encoded)
+        await layer.add(session)
+        await layer.remember(next)
     }
 
     static func respond(
@@ -142,6 +193,15 @@ enum CASE {
             guard (tlv[6] == nil) == (tlv[7] == nil) else {
                 throw MatterError.protocolViolation("a resumption identifier without its proof, or the reverse")
             }
+            if let id = try tlv[6]?.octets(count: 16), let proof = try tlv[7]?.octets(count: 16),
+                let resumption = await layer.takeResumption(id: id, random: random, proof: proof),
+                let fabric = fabrics.first(where: { $0.certificate == resumption.certificate })
+            {
+                try await resume(
+                    resumption, random: random, peerID: peerID, parameters: try SessionParameters(tlv: tlv[5]),
+                    exchange: exchange, localID: localID, fabric: fabric, on: layer)
+                return localID
+            }
             let match = fabrics.first {
                 MatterCrypto.isEqualInConstantTime(
                     $0.destinationID(node: $0.nodeID, initiatorRandom: random), destination)
@@ -156,13 +216,14 @@ enum CASE {
             let ownKey = Array(ephemeral.publicKey.x963Representation)
             let secret = try sharedSecret(ephemeral, peerKey)
             let ownRandom = randomBytes(32)
+            let resumptionID = randomBytes(16)
             let identityKey = fabric.identityProtectionKey
             let sigma2Key = MatterCrypto.hkdf(
                 secret, salt: identityKey + ownRandom + ownKey + MatterCrypto.sha256(sigma1), info: "Sigma2", count: 16)
             let own = try Credentials(fabric: fabric, ownKey: ownKey, peerKey: peerKey)
             let sigma2 = TLVValue.fields([
                 1: .bytes(ownRandom), 2: .uint(UInt64(localID)), 3: .bytes(ownKey),
-                4: .bytes(try own.sealed(key: sigma2Key, nonce: "NCASE_Sigma2N", resumptionID: randomBytes(16))),
+                4: .bytes(try own.sealed(key: sigma2Key, nonce: "NCASE_Sigma2N", resumptionID: resumptionID)),
                 5: layer.parameters.tlv,
             ]).encoded()
             try await layer.send(exchange, .sigma2, sigma2)
@@ -182,6 +243,7 @@ enum CASE {
                     localID: localID, peerID: peerID, peer: credentials.peer(on: fabric), localNode: fabric.nodeID,
                     keys: SessionKeys(derived: keys), isInitiator: false,
                     parameters: try SessionParameters(tlv: tlv[5]), address: address))
+            await layer.remember(credentials.resumption(resumptionID, secret: secret, on: fabric))
             try await layer.send(exchange, .statusReport, StatusReport.established.encoded)
             return localID
         } catch {
@@ -190,5 +252,35 @@ enum CASE {
             try? await layer.send(exchange, .statusReport, StatusReport.invalidParameter.encoded)
             throw error
         }
+    }
+
+    /// Agrees to resume, and waits for the initiator to confirm.
+    private static func resume(
+        _ resumption: Resumption, random: [UInt8], peerID: UInt16, parameters: SessionParameters, exchange: Exchange,
+        localID: UInt16, fabric: Fabric, on layer: MessageLayer
+    ) async throws {
+        guard let address = await layer.address(of: exchange.session) else { throw MatterError.closed }
+        var next = resumption
+        next.id = randomBytes(16)
+        let answer = TLVValue.fields([
+            1: .bytes(next.id), 2: .bytes(try resumption.proof(.answer, random: random, id: next.id)),
+            3: .uint(UInt64(localID)), 4: layer.parameters.tlv,
+        ])
+        // Ready before the confirmation, as the initiator's first request can follow it at once. Who doesn't know the
+        // secret can't use the session.
+        await layer.add(
+            SecureSession(
+                localID: localID, peerID: peerID, peer: resumption.peer(on: fabric), localNode: fabric.nodeID,
+                keys: resumption.sessionKeys(random: random), isInitiator: false, parameters: parameters,
+                address: address))
+        do {
+            try await layer.send(exchange, .sigma2Resume, answer.encoded())
+            let status = StatusReport(try await layer.expect(exchange, .statusReport, timeout: timeout))
+            guard status == .established else { throw MatterError.sessionRefused(code: status?.code ?? .max) }
+        } catch {
+            await layer.closeSession(localID)
+            throw error
+        }
+        await layer.remember(next)
     }
 }

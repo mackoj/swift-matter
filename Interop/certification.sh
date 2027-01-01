@@ -174,9 +174,9 @@ run TC_OPCREDS_3_5
 run TC_OPCREDS_3_8 --endpoint 0
 
 # Sessions. Left out:
-#   TC_SC_3_2: resumption, which the device declines.
 #   TC_SC_3_5: a commissioner.
 run TC_SC_3_1
+run TC_SC_3_2
 run TC_SC_3_4
 run TC_SC_3_6
 run TC_SC_5_1

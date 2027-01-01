@@ -65,6 +65,8 @@ actor MessageLayer {
 
     static let maximumTransmissions = 5
     private static let maximumSessions = 48
+    /// More than sessions: a controller comes back to devices it closed the session of.
+    static let maximumResumptions = 128
     private static let maximumUnsecuredExchanges = 16
     private static let maximumGroupSendersPerFabric = 16
 
@@ -73,6 +75,8 @@ actor MessageLayer {
     let parameters: SessionParameters
     private var sessions: [UInt16: SecureSession] = [:]
     private var reservedIDs: Set<UInt16> = []
+    /// In memory only, the oldest first: after a restart, each peer starts with a full handshake.
+    private(set) var resumptions: [Resumption] = []
     private var unsecured: [SessionKey: UnsecuredPeer] = [:]
     private var exchanges: [Exchange: ExchangeState] = [:]
     private var unsecuredCounter = UInt32.random(in: 1...0x0fff_ffff)
@@ -114,6 +118,7 @@ actor MessageLayer {
         receiving?.cancel()
         groupHandling?.cancel()
         handler = nil
+        resumptions = []
         for exchange in Array(exchanges.keys) { remove(exchange, failure: .closed) }
     }
 
@@ -167,6 +172,34 @@ actor MessageLayer {
         for exchange in Array(exchanges.keys) where exchange.session == .secure(id) {
             remove(exchange, failure: .closed)
         }
+    }
+
+    /// Keeps what it takes to resume the last session with a node, in place of what was kept before.
+    func remember(_ resumption: Resumption) {
+        resumptions.removeAll { $0.node == resumption.node && $0.certificate == resumption.certificate }
+        if resumptions.count >= Self.maximumResumptions { resumptions.removeFirst() }
+        resumptions.append(resumption)
+    }
+
+    /// What was kept of the last session with a node, opened with `certificate`.
+    func resumption(with node: NodeID, as certificate: MatterCertificate) -> Resumption? {
+        resumptions.first { $0.node == node && $0.certificate == certificate }
+    }
+
+    /// Finds what a peer asks to resume, and forgets it: a request that is played again finds nothing.
+    func takeResumption(id: [UInt8], random: [UInt8], proof: [UInt8]) -> Resumption? {
+        // Without the proof, anyone who saw the identifier could make this node forget.
+        guard let index = resumptions.firstIndex(where: { $0.id == id }),
+            resumptions[index].isValid(proof, of: .request, random: random, id: id)
+        else { return nil }
+        return resumptions.remove(at: index)
+    }
+
+    func forget(_ resumption: Resumption) { resumptions.removeAll { $0.id == resumption.id } }
+
+    /// Forgets the secrets shared within any other fabric, or under a certificate that was replaced.
+    func keepResumptions(of fabrics: [Fabric]) {
+        resumptions.removeAll { resumption in !fabrics.contains { $0.certificate == resumption.certificate } }
     }
 
     /// The address of the peer.
@@ -513,8 +546,14 @@ extension MessageLayer {
 
     /// Waits for one handshake message. A status report instead of it ends the handshake.
     func expect(_ exchange: Exchange, _ opcode: SecureChannelOpcode, timeout: Duration) async throws -> [UInt8] {
+        try await expect(exchange, anyOf: [opcode], timeout: timeout).payload
+    }
+
+    func expect(
+        _ exchange: Exchange, anyOf opcodes: [SecureChannelOpcode], timeout: Duration
+    ) async throws -> Message {
         let message = try await receive(exchange, timeout: timeout)
-        if message.isSecureChannel(opcode) { return message.payload }
+        if opcodes.contains(where: message.isSecureChannel) { return message }
         if message.isSecureChannel(.statusReport), let report = StatusReport(message.payload) {
             throw MatterError.sessionRefused(code: report.code)
         }

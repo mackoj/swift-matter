@@ -23,4 +23,28 @@ against() {
 against chip-lighting-app
 # The one above is grouped with Groupcast, which is newer than the Groups cluster.
 against chip-all-clusters-minimal-app groups
+
+# A light that restarts remembers our controller, which then resumes their session.
+start_light() {
+    /root/chip-lighting-app --KVS /tmp/resume --discriminator 3840 --passcode 20202021 >"$1" 2>&1 &
+    light=$!
+    sleep 2
+}
+start_light /tmp/light.log
+{
+    timeout 30 bash -c 'until grep -q "ready for the restart" /tmp/controller.log 2>/dev/null; do sleep 0.2; done'
+    kill $light
+    while kill -0 $light 2>/dev/null; do sleep 0.1; done
+    start_light /tmp/light2.log
+    echo $light >/tmp/light.pid
+    echo
+} | timeout 90 stdbuf -oL /interop/.build/linux/bin/interop-controller 34970112332 resume | tee /tmp/controller.log
+result=$?
+kill "$(cat /tmp/light.pid)" 2>/dev/null
+if [ $result != 0 ] || ! grep -q "Sent Sigma2Resume" /tmp/light2.log; then
+    cat /tmp/light.log /tmp/light2.log
+    echo "controller: FAILED to resume a session"
+    exit 1
+fi
+echo "ok resume a session after a restart"
 echo "controller: PASS"
