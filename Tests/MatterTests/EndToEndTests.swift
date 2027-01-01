@@ -243,7 +243,8 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         // Then
         #expect(try await light.read(OnOff.onOff, endpoint: 1) == false)
         #expect(await home.network.handshake() == [.sigma1, .sigma2Resume, .statusReport])
-        #expect(await device.layer.resumptions.count == 2)
+        // The device remembers once the confirmation is there, which the answer to the read can overtake.
+        #expect(try await eventually { await device.layer.resumptions.count == 2 })
 
         // When
         try await light.remove()
