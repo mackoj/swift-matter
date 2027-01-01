@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2027-01-01)
 
 Lights that fade, turn off by themselves, and start as their owner chose: the lighting features of On/Off and Level
 Control.
