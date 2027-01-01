@@ -1,13 +1,16 @@
 /// How fast a node answers, which paces retransmissions to it (section 4.13.1).
 public struct SessionParameters: Hashable, Sendable {
-    /// Milliseconds between retransmissions to a node that may be asleep.
-    public var idleInterval: UInt32
-    /// Milliseconds between retransmissions to a node that was heard recently.
-    public var activeInterval: UInt32
-    /// Milliseconds a node stays awake after it was last active.
-    public var activeThreshold: UInt16
+    /// Between retransmissions to a node that may be asleep.
+    public var idleInterval: Duration
+    /// Between retransmissions to a node that was heard recently.
+    public var activeInterval: Duration
+    /// How long a node stays awake after it was last active.
+    public var activeThreshold: Duration
 
-    public init(idleInterval: UInt32 = 500, activeInterval: UInt32 = 300, activeThreshold: UInt16 = 4000) {
+    public init(
+        idleInterval: Duration = .milliseconds(500), activeInterval: Duration = .milliseconds(300),
+        activeThreshold: Duration = .seconds(4)
+    ) {
         self.idleInterval = idleInterval
         self.activeInterval = activeInterval
         self.activeThreshold = activeThreshold
@@ -15,7 +18,8 @@ public struct SessionParameters: Hashable, Sendable {
 
     var tlv: TLVValue {
         .fields([
-            1: .uint(UInt64(idleInterval)), 2: .uint(UInt64(activeInterval)), 3: .uint(UInt64(activeThreshold)),
+            1: idleInterval.wholeMilliseconds.tlv, 2: activeInterval.wholeMilliseconds.tlv,
+            3: min(activeThreshold.wholeMilliseconds, 0xffff).tlv,
         ])
     }
 
@@ -23,9 +27,9 @@ public struct SessionParameters: Hashable, Sendable {
     init(tlv: TLVValue?) throws(TLVError) {
         self.init()
         // An hour bounds what a hostile peer can make us wait for.
-        if let value = tlv?[1] { idleInterval = min(try value.unsigned(), 3_600_000) }
-        if let value = tlv?[2] { activeInterval = min(try value.unsigned(), 3_600_000) }
-        if let value = tlv?[3] { activeThreshold = try value.unsigned() }
+        if let value = tlv?[1] { idleInterval = .milliseconds(min(try value.unsigned(UInt32.self), 3_600_000)) }
+        if let value = tlv?[2] { activeInterval = .milliseconds(min(try value.unsigned(UInt32.self), 3_600_000)) }
+        if let value = tlv?[3] { activeThreshold = .milliseconds(try value.unsigned(UInt16.self)) }
     }
 }
 

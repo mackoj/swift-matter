@@ -1,21 +1,5 @@
 /// What a device's QR code or manual pairing code says (section 5.1).
 public struct SetupPayload: Hashable, Sendable {
-    /// Tells apart the devices waiting to be commissioned.
-    public enum Discriminator: Hashable, Sendable {
-        /// 12 bits, from a QR code.
-        case long(UInt16)
-        /// The 4 upper bits, all a manual code has room for.
-        case short(UInt8)
-
-        /// Whether a device that advertises this discriminator can be the one of the code.
-        public func matches(_ long: UInt16) -> Bool {
-            switch self {
-            case .long(let value): value == long
-            case .short(let value): UInt16(value) == long >> 8
-            }
-        }
-    }
-
     /// The ways to reach a device that is not on the network yet.
     public struct Rendezvous: OptionSet, Hashable, Sendable {
         public var rawValue: UInt8
@@ -25,34 +9,48 @@ public struct SetupPayload: Hashable, Sendable {
         public static let onNetwork = Rendezvous(rawValue: 4)
     }
 
-    public var passcode: UInt32
-    public var discriminator: Discriminator
+    /// What the user has to do before the device can be added.
+    public enum Flow: UInt8, Hashable, Sendable {
+        /// Nothing: it waits as soon as it is powered.
+        case standard = 0
+        /// Something on the device, such as a press on a button.
+        case userAction = 1
+        /// What the manufacturer's instructions say.
+        case custom = 2
+    }
+
+    public var passcode: Passcode
+    /// `nil` when the code was made of digits: they have room for a part of it only.
+    public var discriminator: Discriminator? { didSet { if let discriminator { short = discriminator.short } } }
+    /// The 4 upper bits, which are always known.
+    private var short: UInt8
     /// Zero, when the code does not say.
     public var vendorID: VendorID
     /// Zero, when the code does not say.
     public var productID: ProductID
     /// Empty for a manual code, which does not say.
     public var rendezvous: Rendezvous
-    /// 0: ready when powered. 1: the user must act on the device first. 2: see the manufacturer's instructions.
-    public var flow: UInt8
+    public var flow: Flow
 
+    /// What to print on a device.
     public init(
-        passcode: UInt32, discriminator: Discriminator, vendorID: VendorID = 0, productID: ProductID = 0,
-        rendezvous: Rendezvous = .onNetwork, flow: UInt8 = 0
-    ) throws(MatterError) {
-        guard Self.isValid(passcode: passcode), flow < 3 else { throw .invalidSetupCode }
+        passcode: Passcode, discriminator: Discriminator, vendorID: VendorID = 0, productID: ProductID = 0,
+        rendezvous: Rendezvous = .onNetwork, flow: Flow = .standard
+    ) {
         self.passcode = passcode
         self.discriminator = discriminator
+        short = discriminator.short
         self.vendorID = vendorID
         self.productID = productID
         self.rendezvous = rendezvous
         self.flow = flow
     }
 
-    /// Whether a passcode is allowed: 1 to 99999998, without the trivial ones (section 5.1.7).
-    public static func isValid(passcode: UInt32) -> Bool {
-        (1...99_999_998).contains(passcode) && passcode % 11_111_111 != 0 && passcode != 12_345_678
-            && passcode != 87_654_321
+    /// Whether a device that waits to be added can be the one of this code. Several can be.
+    public func matches(_ node: CommissionableNode) -> Bool {
+        (discriminator.map { $0 == node.discriminator } ?? (short == node.discriminator.short))
+            && (vendorID == 0 || node.vendorID == nil || node.vendorID == vendorID)
+            && (productID == 0 || node.productID == nil || node.productID == productID)
     }
 
     /// Reads a QR code's text (`MT:…`) or a manual pairing code of 11 or 21 digits, with or without dashes.
@@ -63,11 +61,12 @@ public struct SetupPayload: Hashable, Sendable {
             guard bits.read(3) == 0 else { throw .invalidSetupCode }
             let vendor = VendorID(rawValue: UInt16(bits.read(16)))
             let product = ProductID(rawValue: UInt16(bits.read(16)))
-            let flow = UInt8(bits.read(2))
+            guard let flow = Flow(rawValue: UInt8(bits.read(2))) else { throw .invalidSetupCode }
             let rendezvous = Rendezvous(rawValue: UInt8(bits.read(8)))
-            let discriminator = UInt16(bits.read(12))
-            try self.init(
-                passcode: bits.read(27), discriminator: .long(discriminator), vendorID: vendor, productID: product,
+            let discriminator = Discriminator(truncating: bits.read(12))
+            self.init(
+                passcode: try Passcode(bits.read(27)), discriminator: discriminator, vendorID: vendor,
+                productID: product,
                 rendezvous: rendezvous, flow: flow)
         } else {
             let digits = code.filter { $0 != "-" && $0 != " " }.compactMap { $0.isASCII ? $0.wholeNumberValue : nil }
@@ -88,43 +87,43 @@ public struct SetupPayload: Hashable, Sendable {
                 product = number(15..<20)
                 guard vendor <= 0xffff, product <= 0xffff else { throw .invalidSetupCode }
             }
-            try self.init(
-                passcode: last << 14 | middle & 0x3fff,
-                discriminator: .short(UInt8(first & 3) << 2 | UInt8(middle >> 14)),
+            // The 4 upper bits of the discriminator, then 8 unknown ones.
+            let short = UInt32(first & 3) << 2 | middle >> 14
+            self.init(
+                passcode: try Passcode(last << 14 | middle & 0x3fff),
+                discriminator: Discriminator(truncating: short << 8),
                 vendorID: VendorID(rawValue: UInt16(vendor)), productID: ProductID(rawValue: UInt16(product)),
-                rendezvous: [], flow: isLong ? 2 : 0)
+                rendezvous: [], flow: isLong ? .custom : .standard)
+            discriminator = nil
         }
     }
 
-    /// The text to put in a QR code, or `nil` when only a short discriminator is known.
+    /// The text to put in a QR code, or `nil` when this was read from digits, which hold less than a QR code.
     public var qrCode: String? {
-        guard case .long(let discriminator) = discriminator else { return nil }
+        guard let discriminator else { return nil }
         var bits = BitWriter()
         bits.write(0, 3)
         bits.write(UInt32(vendorID.rawValue), 16)
         bits.write(UInt32(productID.rawValue), 16)
-        bits.write(UInt32(flow), 2)
+        bits.write(UInt32(flow.rawValue), 2)
         bits.write(UInt32(rendezvous.rawValue), 8)
-        bits.write(UInt32(discriminator), 12)
-        bits.write(passcode, 27)
+        bits.write(UInt32(discriminator.rawValue), 12)
+        bits.write(passcode.rawValue, 27)
         bits.write(0, 4)
         return "MT:" + Self.base38Encode(bits.bytes)
     }
 
     /// The manual pairing code: 11 digits, or 21 when the user needs instructions that depend on the product.
     public var manualCode: String {
-        let short: UInt32 =
-            switch discriminator {
-            case .long(let value): UInt32(value >> 8)
-            case .short(let value): UInt32(value)
-            }
+        let short = UInt32(short)
+        let passcode = passcode.rawValue
         func pad(_ value: UInt32, _ count: Int) -> String {
             let digits = String(value)
             return String(repeating: "0", count: count - digits.count) + digits
         }
-        var text = pad(short >> 2 | (flow == 0 ? 0 : 4), 1)
+        var text = pad(short >> 2 | (flow == .standard ? 0 : 4), 1)
         text += pad(passcode & 0x3fff | (short & 3) << 14, 5) + pad(passcode >> 14, 4)
-        if flow != 0 { text += pad(UInt32(vendorID.rawValue), 5) + pad(UInt32(productID.rawValue), 5) }
+        if flow != .standard { text += pad(UInt32(vendorID.rawValue), 5) + pad(UInt32(productID.rawValue), 5) }
         return text + String(Self.checkDigit(text.compactMap(\.wholeNumberValue)[...]))
     }
 

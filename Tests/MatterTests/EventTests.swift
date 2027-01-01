@@ -54,11 +54,13 @@ private func records(_ reports: [EventReport]) throws -> [EventRecord] { try rep
         // Given
         var log = EventLog()
         let path = EventPath(endpoint: 0, cluster: 1, event: 2)
-        log.append(path, .null, priority: .critical, uptime: 0, fabric: nil)
-        for _ in 1..<EventLog.capacity { log.append(path, .null, priority: .info, uptime: 0, fabric: nil) }
+        log.append(path, .null, priority: .critical, uptime: .milliseconds(0), fabric: nil)
+        for _ in 1..<EventLog.capacity {
+            log.append(path, .null, priority: .info, uptime: .milliseconds(0), fabric: nil)
+        }
 
         // When
-        log.append(path, .null, priority: .info, uptime: 0, fabric: nil)
+        log.append(path, .null, priority: .info, uptime: .milliseconds(0), fabric: nil)
 
         // Then
         #expect(log.entries.count == EventLog.capacity)
@@ -136,7 +138,7 @@ private func records(_ reports: [EventReport]) throws -> [EventRecord] { try rep
         await controller.setReportMargin(.milliseconds(100))
         let node = try await controller.commission(code: try code(), attestation: policy)
         try await device.send(Button.Pressed(count: 1), endpoint: 1)
-        var events = node.updates(of: [], events: [EventPath(Button.Pressed.self)], maxInterval: 1)
+        var events = node.updates(of: [], events: [EventPath(Button.Pressed.self)], maxInterval: .seconds(1))
             .makeAsyncIterator()
         guard case .events(let first)? = await events.next() else { throw MatterError.notFound }
         #expect(try records(first).map { try $0.value(as: Button.Pressed.self).count } == [1])
@@ -317,8 +319,9 @@ private func records(_ reports: [EventReport]) throws -> [EventRecord] { try rep
         #expect(
             try times(event(4, 10), event(6, 5), event(3, 100), event(5, 1))
                 == [
-                    .sinceStart(milliseconds: 10), .sinceStart(milliseconds: 15), .since1970(milliseconds: 100),
-                    .since1970(milliseconds: 101),
+                    .sinceStart(.milliseconds(10)), .sinceStart(.milliseconds(15)),
+                    .date(MatterDate(since1970: .milliseconds(100))),
+                    .date(MatterDate(since1970: .milliseconds(101))),
                 ])
         #expect(throws: TLVError.self) { try times(event(6, 5)) }
         #expect(throws: TLVError.self) { try times(event(4, .max), event(6, 1)) }

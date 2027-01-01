@@ -102,10 +102,10 @@ import Testing
         let colors = await device.colors(endpoint: 1)
 
         // When
-        try await node.invoke(ColorControl.MoveToColor(x: 30_000, y: 10_000, transitionTime: 10), endpoint: 1)
+        try await node.invoke(ColorControl.MoveToColor(x: 30_000, y: 10_000, transitionTime: .seconds(1)), endpoint: 1)
 
         // Then
-        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) ?? 0 > 0)
+        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) ?? .zero > .zero)
         var count = 0
         for await color in colors {
             count += 1
@@ -115,7 +115,7 @@ import Testing
             if color == .xy(x: 30_000, y: 10_000) { break }
         }
         #expect(count > 4)
-        #expect(try await eventually { await device.value(of: ColorControl.remainingTime, endpoint: 1) == 0 })
+        #expect(try await eventually { await device.value(of: ColorControl.remainingTime, endpoint: 1) == .zero })
     }
 
     @Test func theHueAndTheSaturationChangeOnTheirOwn() async throws {
@@ -124,7 +124,8 @@ import Testing
 
         // When
         try await node.invoke(ColorControl.MoveHue(.up, rate: 100), endpoint: 1)
-        try await node.invoke(ColorControl.MoveToSaturation(saturation: 200, transitionTime: 3), endpoint: 1)
+        try await node.invoke(
+            ColorControl.MoveToSaturation(saturation: 200, transitionTime: .seconds(0.3)), endpoint: 1)
 
         // Then
         #expect(
@@ -132,13 +133,13 @@ import Testing
         let hue = await device.value(of: ColorControl.currentHue, endpoint: 1)
         #expect(try await eventually { await device.value(of: ColorControl.currentHue, endpoint: 1) != hue })
         // A hue that moves has no end.
-        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) == 0xfffe)
+        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1)?.rawValue == 0xfffe)
 
         // When
         try await node.invoke(ColorControl.MoveHue(.stop), endpoint: 1)
 
         // Then
-        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) == 0)
+        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) == .zero)
         let stopped = await device.color(endpoint: 1)
         try await Task.sleep(for: .milliseconds(60))
         #expect(await device.color(endpoint: 1) == stopped)
@@ -170,13 +171,13 @@ import Testing
         try await node.invoke(ColorControl.MoveHue(.stop), endpoint: 1)
 
         // Then
-        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) ?? 0 > 0)
+        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) ?? .zero > .zero)
 
         // When
         try await node.invoke(ColorControl.StopMoveStep(), endpoint: 1)
 
         // Then
-        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) == 0)
+        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) == .zero)
     }
 
     @Test func anotherFormStartsFromTheSameColor() async throws {
@@ -256,7 +257,7 @@ import Testing
         try await node.write(LevelControl.options, options, endpoint: 1)
 
         // When
-        try await node.invoke(LevelControl.MoveToLevel(level: 1, transitionTime: 2), endpoint: 1)
+        try await node.invoke(LevelControl.MoveToLevel(level: 1, transitionTime: .seconds(0.2)), endpoint: 1)
 
         // Then
         #expect(try await eventually { await device.value(of: LevelControl.currentLevel, endpoint: 1) == 1 })
@@ -276,7 +277,7 @@ import Testing
         // Then
         #expect(try await heard.next() == 170)
         #expect(await device.color(endpoint: 1) == .hue(170, saturation: 254))
-        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) == 0)
+        #expect(await device.value(of: ColorControl.remainingTime, endpoint: 1) == .zero)
     }
 
     @Test(
@@ -307,7 +308,9 @@ import Testing
 
         // Then
         #expect(await answer(ColorControl.MoveToHue(hue: 255)) == .constraintError)
-        #expect(await answer(ColorControl.MoveToHue(hue: 1, transitionTime: 0xffff)) == .constraintError)
+        #expect(
+            await answer(ColorControl.MoveToHue(hue: 1, transitionTime: TenthsOfSecond(rawValue: 0xffff)))
+                == .constraintError)
         #expect(await answer(ColorControl.MoveToSaturation(saturation: 255)) == .constraintError)
         #expect(await answer(ColorControl.MoveToColor(x: 0xff00, y: 0)) == .constraintError)
         #expect(await answer(ColorControl.MoveToColorTemperature(mireds: 0xff00)) == .constraintError)

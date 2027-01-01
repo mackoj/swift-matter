@@ -48,18 +48,18 @@ private struct Lamp {
 
 private func beADevice(storage: any MatterStorage) async throws {
     var lamp = Lamp()
-    let configuration = DeviceConfiguration(
+    let configuration = try DeviceConfiguration(
         vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "0001",
-        uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+        uniqueID: "5b1f0c", passcode: Passcode(20_202_021), discriminator: Discriminator(3840))
 
     let device = try await MatterDevice(
         configuration: configuration, endpoints: [.onOffLight(id: 1), .temperatureSensor(id: 2)],
         attestation: MatterTestCredentials.deviceAttestation(),
         transport: UDPTransport(port: UDPTransport.matterPort), discovery: MulticastDiscovery(), storage: storage)
     try await device.start()
-    print("Scan or type:", try configuration.setupPayload().qrCode ?? "", try configuration.setupPayload().manualCode)
+    print("Scan or type:", configuration.setupPayload.qrCode ?? "", configuration.setupPayload.manualCode)
 
-    try await device.set(TemperatureMeasurement.measuredValue, to: 2150, endpoint: 2)
+    try await device.set(TemperatureMeasurement.measuredValue, to: .celsius(21.5), endpoint: 2)
 
     for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) {
         lamp.isOn = isOn
@@ -120,9 +120,9 @@ private struct NoDiscovery: MatterDiscovery {
 @Suite(.timeLimit(.minutes(1))) struct ReadmeTests {
     @Test func aLightTurnsOn() async throws {
         let network = InMemoryNetwork()
-        let configuration = DeviceConfiguration(
+        let configuration = try DeviceConfiguration(
             vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "0001",
-            uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+            uniqueID: "5b1f0c", passcode: Passcode(20_202_021), discriminator: Discriminator(3840))
         let device = try await MatterDevice(
             configuration: configuration, endpoints: [.onOffLight(id: 1)],
             attestation: MatterTestCredentials.deviceAttestation(),
@@ -134,7 +134,7 @@ private struct NoDiscovery: MatterDiscovery {
         await controller.start()
 
         let light = try await controller.commission(
-            configuration.setupPayload(), attestation: MatterTestCredentials.attestationPolicy)
+            configuration.setupPayload, attestation: MatterTestCredentials.attestationPolicy)
         try await light.invoke(OnOff.On(), endpoint: 1)
 
         #expect(await device.value(of: OnOff.onOff, endpoint: 1) == true)
@@ -152,9 +152,9 @@ private struct NoDiscovery: MatterDiscovery {
         }
         let fan = DeviceEndpoint(
             id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), server])
-        var configuration = DeviceConfiguration(
+        var configuration = try DeviceConfiguration(
             vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Fan", serialNumber: "0001",
-            uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+            uniqueID: "5b1f0c", passcode: Passcode(20_202_021), discriminator: Discriminator(3840))
         configuration.savesEventLog = true
         let socket = try await UDPTransport()
         let device = try await MatterDevice(
@@ -166,7 +166,7 @@ private struct NoDiscovery: MatterDiscovery {
             discovery: NoDiscovery())
         await controller.start()
         let node = try await controller.commission(
-            configuration.setupPayload(), at: PeerAddress(host: "127.0.0.1", port: socket.localPort),
+            configuration.setupPayload, at: PeerAddress(host: "127.0.0.1", port: socket.localPort),
             attestation: MatterTestCredentials.attestationPolicy)
 
         // When

@@ -80,7 +80,8 @@ private let loopbacks: [String] = {
         // When
         let waiting = MulticastDiscovery.service(
             .commissionable(
-                discriminator: 3840, vendorID: 0xfff1, productID: 0x8000, deviceType: 0x0100, name: "Lamp",
+                discriminator: try Discriminator(3840), vendorID: 0xfff1, productID: 0x8000, deviceType: 0x0100,
+                name: "Lamp",
                 isEnhanced: false), instance: "DD200C20D25AE5F7", host: "B75AFB458ECD", port: 5540)
         let member = MulticastDiscovery.service(
             .operational(compressedFabricID: 0x87e1_b004_e235_a130, nodeID: 0x8fc7_7724_01cd_0696),
@@ -93,7 +94,7 @@ private let loopbacks: [String] = {
         #expect(
             MulticastDiscovery.node(txt, addresses: [PeerAddress(host: "::1")])
                 == CommissionableNode(
-                    discriminator: 3840, vendorID: 0xfff1, productID: 0x8000, name: "Lamp",
+                    discriminator: try Discriminator(3840), vendorID: 0xfff1, productID: 0x8000, name: "Lamp",
                     addresses: [PeerAddress(host: "::1")]))
         // The example of section 4.3.2.
         #expect(member.instance == "87E1B004E235A130-8FC7772401CD0696")
@@ -103,9 +104,9 @@ private let loopbacks: [String] = {
     /// Over the sockets of the host's loopback, with a known address.
     @Test func aDeviceIsCommissionedOverUDP() async throws {
         // Given
-        let configuration = DeviceConfiguration(
+        let configuration = try DeviceConfiguration(
             vendorID: 0xfff1, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "1",
-            uniqueID: "1", passcode: 20_202_021, discriminator: 100)
+            uniqueID: "1", passcode: Passcode(20_202_021), discriminator: Discriminator(100))
         let socket = try await UDPTransport()
         let device = try await MatterDevice(
             configuration: configuration, endpoints: [.onOffLight(id: 1)],
@@ -119,7 +120,7 @@ private let loopbacks: [String] = {
 
         // When
         let light = try await controller.commission(
-            configuration.setupPayload(), at: PeerAddress(host: "127.0.0.1", port: socket.localPort),
+            configuration.setupPayload, at: PeerAddress(host: "127.0.0.1", port: socket.localPort),
             attestation: MatterTestCredentials.attestationPolicy)
         try await light.invoke(OnOff.On(), endpoint: 1)
 

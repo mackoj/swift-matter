@@ -296,8 +296,8 @@ extension DeviceEndpoint {
 
     /// - Parameters:
     ///   - id: the endpoint's number.
-    ///   - value: hundredths of a degree Celsius, or `nil` while unknown.
-    public static func temperatureSensor(id: EndpointID, value: Int16? = nil) -> DeviceEndpoint {
+    ///   - value: `nil` while unknown.
+    public static func temperatureSensor(id: EndpointID, value: Temperature? = nil) -> DeviceEndpoint {
         var cluster = ClusterServer.Builder<TemperatureMeasurement>(revision: 4)
         cluster.add(TemperatureMeasurement.measuredValue, value)
         cluster.add(TemperatureMeasurement.minMeasuredValue, nil)
@@ -308,8 +308,8 @@ extension DeviceEndpoint {
 
     /// - Parameters:
     ///   - id: the endpoint's number.
-    ///   - value: hundredths of a percent, or `nil` while unknown.
-    public static func humiditySensor(id: EndpointID, value: UInt16? = nil) -> DeviceEndpoint {
+    ///   - value: `nil` while unknown.
+    public static func humiditySensor(id: EndpointID, value: Percentage? = nil) -> DeviceEndpoint {
         var cluster = ClusterServer.Builder<HumidityMeasurement>(revision: 3)
         cluster.add(HumidityMeasurement.measuredValue, value)
         cluster.add(HumidityMeasurement.minMeasuredValue, nil)
@@ -344,8 +344,8 @@ extension ClusterServer {
         var cluster = ClusterServer.Builder<OnOff>(revision: 6, features: [.lighting])
         cluster.add(OnOff.onOff, isOn, isPersistent: true)
         cluster.add(OnOff.globalSceneControl, true)
-        cluster.add(OnOff.onTime, 0, write: .operate)
-        cluster.add(OnOff.offWaitTime, 0, write: .operate)
+        cluster.add(OnOff.onTime, .zero, write: .operate)
+        cluster.add(OnOff.offWaitTime, .zero, write: .operate)
         cluster.add(OnOff.startUpOnOff, nil, write: .manage, isPersistent: true, accepts: { $0 ?? 0 <= 2 })
         cluster.on(OnOff.Off.self) { _, context in
             try await context.set(OnOff.onOff, to: false)
@@ -373,7 +373,7 @@ extension ClusterServer {
             return NoFields()
         }
         cluster.on(OnOff.OnWithTimedOff.self) { command, context in
-            guard command.onTime < 0xffff, command.offWaitTime < 0xffff else {
+            guard command.onTime.rawValue < 0xffff, command.offWaitTime.rawValue < 0xffff else {
                 throw InteractionStatus.constraintError
             }
             await context.device.turnOn(command, endpoint: context.endpoint)
@@ -386,7 +386,7 @@ extension ClusterServer {
     /// - Parameter type: how the device shows itself: 0 for not at all, 2 for a visible indicator.
     public static func identify(type: UInt8) -> ClusterServer {
         var cluster = ClusterServer.Builder<Identify>(revision: 5)
-        cluster.add(Identify.identifyTime, 0, write: .operate)
+        cluster.add(Identify.identifyTime, .zero, write: .operate)
         cluster.add(Identify.identifyType, type)
         cluster.on(Identify.Identify.self, privilege: .manage) { command, context in
             await context.device.identify(for: command.time, endpoint: context.endpoint)
@@ -420,7 +420,7 @@ extension ClusterServer {
             return NoFields()
         }
         cluster.on(Groups.AddGroupIfIdentifying.self, privilege: .manage) { command, context in
-            guard await context.value(of: Identify.identifyTime) ?? 0 > 0 else { return NoFields() }
+            guard await context.value(of: Identify.identifyTime) ?? .zero > .zero else { return NoFields() }
             let status = try await context.device.addGroup(command.group, name: command.name, context: context)
             guard status == .success else { throw status }
             return NoFields()
@@ -434,7 +434,7 @@ extension ClusterServer {
     public static func levelControl(level: UInt8) -> ClusterServer {
         var cluster = ClusterServer.Builder<LevelControl>(revision: 6, features: [.onOff, .lighting])
         cluster.add(LevelControl.currentLevel, level, isPersistent: true)
-        cluster.add(LevelControl.remainingTime, 0)
+        cluster.add(LevelControl.remainingTime, .zero)
         cluster.add(LevelControl.minLevel, 1)
         cluster.add(LevelControl.maxLevel, 254)
         cluster.add(LevelControl.options, 0, write: .operate, accepts: { $0 < 4 })
@@ -461,7 +461,7 @@ extension ClusterServer {
                 guard command.level <= 254 else { throw InteractionStatus.constraintError }
                 await context.device.moveLevel(
                     .init(
-                        target: .level(command.level), duration: .tenths(command.transitionTime),
+                        target: .level(command.level), duration: command.transitionTime?.duration ?? .zero,
                         changesOnOff: changesOnOff, options: try .init(fields, from: 2)), endpoint: context.endpoint)
             }
             on(0x01) { fields, context in
@@ -478,7 +478,7 @@ extension ClusterServer {
                 await context.device.moveLevel(
                     .init(
                         target: .step(command.direction == .up ? Int(command.size) : -Int(command.size)),
-                        duration: .tenths(command.transitionTime), changesOnOff: changesOnOff,
+                        duration: command.transitionTime?.duration ?? .zero, changesOnOff: changesOnOff,
                         options: try .init(fields, from: 3)), endpoint: context.endpoint)
             }
             on(0x03) { fields, context in
@@ -516,7 +516,7 @@ extension ClusterServer {
     ) -> ClusterServer {
         var cluster = ClusterServer.Builder<ColorControl>(revision: 7, features: features)
         if range.lowerBound == 0 || range.upperBound > 0xfeff { cluster.server.problem = .invalidWhites(range) }
-        cluster.add(ColorControl.remainingTime, 0)
+        cluster.add(ColorControl.remainingTime, .zero)
         let isWhiteOnly = features == [.colorTemperature]
         // A light that had colors before an update, and has whites only, must not stay in their mode.
         cluster.add(ColorControl.colorMode, color.mode, isPersistent: !isWhiteOnly)
@@ -590,7 +590,7 @@ extension ClusterServer {
         }
         on(ColorControl.StepHue.self, options: 3) { command in
             let step = try step(command.direction, command.size)
-            return .change(.hueAndSaturation, [.hue(.by(step, .tenths(UInt16(command.transitionTime))))])
+            return .change(.hueAndSaturation, [.hue(.by(step, command.transitionTime.duration))])
         }
         on(ColorControl.MoveToSaturation.self, options: 2) { command in
             try require(command.saturation <= 254)
@@ -603,7 +603,7 @@ extension ClusterServer {
         }
         on(ColorControl.StepSaturation.self, options: 3) { command in
             let step = try step(command.direction, command.size)
-            return .change(.hueAndSaturation, [.saturation(.by(step, .tenths(UInt16(command.transitionTime))))])
+            return .change(.hueAndSaturation, [.saturation(.by(step, command.transitionTime.duration))])
         }
         on(ColorControl.MoveToHueAndSaturation.self, options: 3) { command in
             try require(command.hue <= 254 && command.saturation <= 254)
@@ -658,11 +658,8 @@ private func limits(_ minimum: UInt16, _ maximum: UInt16, isUp: Bool) throws -> 
 }
 
 extension Duration {
-    fileprivate static func transition(_ tenths: UInt16) throws -> Duration {
-        try require(tenths < 0xffff)
-        return .tenths(tenths)
+    fileprivate static func transition(_ time: TenthsOfSecond) throws -> Duration {
+        try require(time.rawValue < 0xffff)
+        return time.duration
     }
-
-    /// `nil` is as fast as possible.
-    fileprivate static func tenths(_ count: UInt16?) -> Duration { .milliseconds(100 * Int(count ?? 0)) }
 }

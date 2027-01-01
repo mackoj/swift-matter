@@ -48,10 +48,11 @@ public enum EventPriority: UInt8, Hashable, Sendable, Comparable {
 
 /// When an event happened, as the node can tell.
 public enum EventTime: Hashable, Sendable {
-    /// Milliseconds after the node started. The events of two runs are in the order of their numbers, not of this.
-    case sinceStart(milliseconds: UInt64)
-    /// Milliseconds since 1970, from a node that knows the date.
-    case since1970(milliseconds: UInt64)
+    /// How long after the node started, to a millisecond. The events of two runs are in the order of their numbers, not of
+    /// this.
+    case sinceStart(Duration)
+    /// From a node that knows the date, to a millisecond.
+    case date(MatterDate)
 }
 
 /// Something that happened on a node.
@@ -90,8 +91,8 @@ public struct EventReport: Hashable, Sendable {
         case .success(let record):
             let (date, uptime): (UInt64?, UInt64?) =
                 switch record.time {
-                case .since1970(let milliseconds): (milliseconds, nil)
-                case .sinceStart(let milliseconds): (nil, milliseconds)
+                case .date(let date): (.milliseconds(of: date.since1970), nil)
+                case .sinceStart(let uptime): (nil, .milliseconds(of: uptime))
                 }
             return .fields([
                 1: .fields([
@@ -111,20 +112,24 @@ public struct EventReport: Hashable, Sendable {
                 path: try EventPath(tlv: status.field(0)), failure: try StatusCode(tlv: status.field(1)).status)
             return
         }
-        func sum(_ start: UInt64, _ delta: TLVValue) throws(TLVError) -> UInt64 {
-            let (sum, overflows) = start.addingReportingOverflow(try delta.unsigned())
-            guard !overflows else { throw .unexpectedValue }
-            return sum
+        func milliseconds(_ value: TLVValue) throws(TLVError) -> Duration {
+            guard let count = Int64(exactly: try value.unsigned(UInt64.self)) else { throw .unexpectedValue }
+            return .milliseconds(count)
+        }
+        func sum(_ start: Duration, _ delta: TLVValue) throws(TLVError) -> Duration {
+            let (sum, overflows) = UInt64.milliseconds(of: start).addingReportingOverflow(try delta.unsigned())
+            guard !overflows, let sum = Int64(exactly: sum) else { throw .unexpectedValue }
+            return .milliseconds(sum)
         }
         let time: EventTime
         if let date = data[3] {
-            time = .since1970(milliseconds: try date.unsigned())
+            time = .date(MatterDate(since1970: try milliseconds(date)))
         } else if let uptime = data[4] {
-            time = .sinceStart(milliseconds: try uptime.unsigned())
-        } else if let delta = data[5], case .since1970(let start)? = previous {
-            time = .since1970(milliseconds: try sum(start, delta))
+            time = .sinceStart(try milliseconds(uptime))
+        } else if let delta = data[5], case .date(let start)? = previous {
+            time = .date(MatterDate(since1970: try sum(start.since1970, delta)))
         } else if let delta = data[6], case .sinceStart(let start)? = previous {
-            time = .sinceStart(milliseconds: try sum(start, delta))
+            time = .sinceStart(try sum(start, delta))
         } else {
             throw .unexpectedValue
         }
@@ -133,5 +138,13 @@ public struct EventReport: Hashable, Sendable {
             EventRecord(
                 path: try EventPath(tlv: data.field(0)), number: try data.field(1).unsigned(), priority: priority,
                 time: time, fields: data[7] ?? .structure([])))
+    }
+}
+
+extension UInt64 {
+    /// Zero for a negative duration.
+    static func milliseconds(of duration: Duration) -> UInt64 {
+        let (seconds, attoseconds) = duration.components
+        return UInt64(clamping: seconds) * 1000 + UInt64(clamping: attoseconds / 1_000_000_000_000_000)
     }
 }

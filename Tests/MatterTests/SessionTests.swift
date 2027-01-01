@@ -3,7 +3,7 @@ import Testing
 
 @testable import Matter
 
-private let fast = SessionParameters(idleInterval: 20, activeInterval: 20)
+private let fast = SessionParameters(idleInterval: .milliseconds(20), activeInterval: .milliseconds(20))
 
 @Suite struct ReplayWindowTests {
     @Test func acceptsEachCounterOnce() {
@@ -107,10 +107,10 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
     @Test func passcodeOpensASession() async throws {
         // Given
         let pair = await Pair()
-        await pair.serve(verifier: try PasscodeVerifier(passcode: 20_202_021))
+        await pair.serve(verifier: try PasscodeVerifier(passcode: Passcode(20_202_021)))
 
         // When
-        let session = try await PASE.initiate(to: pair.serverAddress, passcode: 20_202_021, on: pair.client)
+        let session = try await PASE.initiate(to: pair.serverAddress, passcode: Passcode(20_202_021), on: pair.client)
 
         // Then
         #expect(try await pair.echo([1, 2, 3], on: session) == [1, 2, 3])
@@ -120,9 +120,9 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
 
     @Test func wrongPasscodeIsRefused() async throws {
         let pair = await Pair()
-        await pair.serve(verifier: try PasscodeVerifier(passcode: 20_202_021))
+        await pair.serve(verifier: try PasscodeVerifier(passcode: Passcode(20_202_021)))
         await #expect(throws: MatterError.wrongPasscode) {
-            try await PASE.initiate(to: pair.serverAddress, passcode: 20_202_022, on: pair.client)
+            try await PASE.initiate(to: pair.serverAddress, passcode: Passcode(20_202_022), on: pair.client)
         }
     }
 
@@ -361,8 +361,8 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
     @Test func lossesAndRepeatsGoUnnoticed() async throws {
         // Given
         let pair = await Pair()
-        await pair.serve(verifier: try PasscodeVerifier(passcode: 20_202_021))
-        let session = try await PASE.initiate(to: pair.serverAddress, passcode: 20_202_021, on: pair.client)
+        await pair.serve(verifier: try PasscodeVerifier(passcode: Passcode(20_202_021)))
+        let session = try await PASE.initiate(to: pair.serverAddress, passcode: Passcode(20_202_021), on: pair.client)
         await pair.network.setDelivery { $0 % 3 == 0 ? .lost : $0 % 3 == 1 ? .twice : .once }
 
         // Then
@@ -372,19 +372,19 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
     @Test func aHandshakeSurvivesLosses() async throws {
         // Given
         let pair = await Pair()
-        await pair.serve(verifier: try PasscodeVerifier(passcode: 20_202_021))
+        await pair.serve(verifier: try PasscodeVerifier(passcode: Passcode(20_202_021)))
         await pair.network.setDelivery { $0 % 4 == 1 ? .lost : .once }
 
         // Then
-        let session = try await PASE.initiate(to: pair.serverAddress, passcode: 20_202_021, on: pair.client)
+        let session = try await PASE.initiate(to: pair.serverAddress, passcode: Passcode(20_202_021), on: pair.client)
         #expect(try await pair.echo([1], on: session) == [1])
     }
 
     @Test func aSilentPeerTimesOut() async throws {
         // Given
         let pair = await Pair()
-        await pair.serve(verifier: try PasscodeVerifier(passcode: 20_202_021))
-        let session = try await PASE.initiate(to: pair.serverAddress, passcode: 20_202_021, on: pair.client)
+        await pair.serve(verifier: try PasscodeVerifier(passcode: Passcode(20_202_021)))
+        let session = try await PASE.initiate(to: pair.serverAddress, passcode: Passcode(20_202_021), on: pair.client)
         await pair.network.setDelivery { _ in .lost }
 
         // Then
@@ -394,8 +394,8 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
     @Test func closingTellsThePeer() async throws {
         // Given
         let pair = await Pair()
-        await pair.serve(verifier: try PasscodeVerifier(passcode: 20_202_021))
-        let session = try await PASE.initiate(to: pair.serverAddress, passcode: 20_202_021, on: pair.client)
+        await pair.serve(verifier: try PasscodeVerifier(passcode: Passcode(20_202_021)))
+        let session = try await PASE.initiate(to: pair.serverAddress, passcode: Passcode(20_202_021), on: pair.client)
         let peerID = try #require(await pair.client.session(.secure(session))).peerID
         #expect(await pair.server.isOpen(peerID))
 

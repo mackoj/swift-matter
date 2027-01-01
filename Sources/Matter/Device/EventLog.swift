@@ -38,7 +38,7 @@ struct EventLog: Sendable {
 
     /// Forgets the oldest of the least important events when there is no room.
     mutating func append(
-        _ path: EventPath, _ fields: TLVValue, priority: EventPriority, uptime: UInt64, fabric: FabricIndex?
+        _ path: EventPath, _ fields: TLVValue, priority: EventPriority, uptime: Duration, fabric: FabricIndex?
     ) {
         if entries.count >= Self.capacity, let lowest = entries.map(\.record.priority).min(),
             let oldest = entries.firstIndex(where: { $0.record.priority == lowest })
@@ -48,7 +48,7 @@ struct EventLog: Sendable {
         entries.append(
             Entry(
                 record: EventRecord(
-                    path: path, number: nextNumber, priority: priority, time: .sinceStart(milliseconds: uptime),
+                    path: path, number: nextNumber, priority: priority, time: .sinceStart(uptime),
                     fields: fields), fabric: fabric))
         nextNumber &+= 1
     }

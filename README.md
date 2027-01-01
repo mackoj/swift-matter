@@ -72,19 +72,19 @@ import Matter
 import MatterNIO
 import MatterTestCredentials
 
-let configuration = DeviceConfiguration(
+let configuration = try DeviceConfiguration(
     vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "0001",
-    uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+    uniqueID: "5b1f0c", passcode: Passcode(20_202_021), discriminator: Discriminator(3840))
 
 let device = try await MatterDevice(
     configuration: configuration, endpoints: [.onOffLight(id: 1), .temperatureSensor(id: 2)],
     attestation: MatterTestCredentials.deviceAttestation(),
     transport: UDPTransport(port: UDPTransport.matterPort), discovery: MulticastDiscovery(), storage: storage)
 try await device.start()
-print("Scan or type:", try configuration.setupPayload().qrCode ?? "", try configuration.setupPayload().manualCode)
+print("Scan or type:", configuration.setupPayload.qrCode ?? "", configuration.setupPayload.manualCode)
 
 // From the world to Matter.
-try await device.set(TemperatureMeasurement.measuredValue, to: 2150, endpoint: 2)
+try await device.set(TemperatureMeasurement.measuredValue, to: .celsius(21.5), endpoint: 2)
 
 // From Matter to the world.
 for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) {
@@ -187,9 +187,9 @@ import Testing
 
 @Test func aLightTurnsOn() async throws {
     let network = InMemoryNetwork()
-    let configuration = DeviceConfiguration(
+    let configuration = try DeviceConfiguration(
         vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "0001",
-        uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+        uniqueID: "5b1f0c", passcode: Passcode(20_202_021), discriminator: Discriminator(3840))
     let device = try await MatterDevice(
         configuration: configuration, endpoints: [.onOffLight(id: 1)],
         attestation: MatterTestCredentials.deviceAttestation(),
@@ -201,7 +201,7 @@ import Testing
     await controller.start()
 
     let light = try await controller.commission(
-        configuration.setupPayload(), attestation: MatterTestCredentials.attestationPolicy)
+        configuration.setupPayload, attestation: MatterTestCredentials.attestationPolicy)
     try await light.invoke(OnOff.On(), endpoint: 1)
 
     #expect(await device.value(of: OnOff.onOff, endpoint: 1) == true)

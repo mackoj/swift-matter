@@ -22,7 +22,7 @@ extension MatterDevice {
     private func newcomer(_ home: Home) async throws -> (client: InteractionClient, controller: MatterController) {
         let controller = try await home.controller()
         let session = try await PASE.initiate(
-            to: PeerAddress(host: "::1", port: 5540), passcode: 20_202_021, on: await controller.layer)
+            to: PeerAddress(host: "::1", port: 5540), passcode: Passcode(20_202_021), on: await controller.layer)
         return (InteractionClient(layer: await controller.layer, session: session), controller)
     }
 
@@ -218,14 +218,14 @@ extension MatterDevice {
         _ = try await home.device()
         let light = try await home.controller().commission(code: try code(), attestation: policy)
         var times = light.values(of: Identify.identifyTime, endpoint: 1).makeAsyncIterator()
-        #expect(try await times.next() == 0)
+        #expect(try await times.next() == .seconds(0))
 
         // When
-        try await light.write(Identify.identifyTime, 2, endpoint: 1)
+        try await light.write(Identify.identifyTime, .seconds(2), endpoint: 1)
 
         // Then
-        #expect(try await times.next() == 2)
-        #expect(try await times.next() == 0)
+        #expect(try await times.next() == .seconds(2))
+        #expect(try await times.next() == .seconds(0))
     }
 
     /// TC_OPCREDS_3_4
@@ -259,10 +259,11 @@ extension MatterDevice {
         // Given
         let home = Home()
         let device = try await home.device()
-        let verifier = try PasscodeVerifier(passcode: 20_202_021, salt: randomBytes(16), iterations: 1000)
+        let verifier = try PasscodeVerifier(passcode: Passcode(20_202_021), salt: randomBytes(16), iterations: 1000)
         _ = try await administrator(home)
         await device.openWindow(
-            verifier: verifier, discriminator: 1, opener: (fabric: 1, vendor: 0xfff1), for: .seconds(60))
+            verifier: verifier, discriminator: try Discriminator(1), opener: (fabric: 1, vendor: 0xfff1),
+            for: .seconds(60))
 
         // When
         try await device.removeFabric(1, keeping: nil)

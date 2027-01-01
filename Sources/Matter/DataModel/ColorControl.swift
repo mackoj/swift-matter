@@ -20,8 +20,8 @@ public enum ColorControl: Cluster {
     public static let currentHue = Attribute<UInt8>(0x0000)
     /// From 0 for white to 254.
     public static let currentSaturation = Attribute<UInt8>(0x0001)
-    /// Tenths of a second until the end of the change under way.
-    public static let remainingTime = Attribute<UInt16>(0x0002)
+    /// How long until the end of the change under way.
+    public static let remainingTime = Attribute<TenthsOfSecond>(0x0002)
     /// CIE 1931, in 65536ths.
     public static let currentX = Attribute<UInt16>(0x0003)
     /// CIE 1931, in 65536ths.
@@ -113,10 +113,9 @@ public enum ColorControl: Cluster {
         /// Up to 254.
         public var hue: UInt8
         public var direction: HueDirection
-        /// Tenths of a second.
-        public var transitionTime: UInt16
+        public var transitionTime: TenthsOfSecond
 
-        public init(hue: UInt8, direction: HueDirection = .shortest, transitionTime: UInt16 = 0) {
+        public init(hue: UInt8, direction: HueDirection = .shortest, transitionTime: TenthsOfSecond = .zero) {
             self.hue = hue
             self.direction = direction
             self.transitionTime = transitionTime
@@ -125,7 +124,7 @@ public enum ColorControl: Cluster {
         public init(tlv: TLVValue) throws(TLVError) {
             hue = try tlv.field(0).unsigned()
             direction = try .init(tlv: tlv.field(1))
-            transitionTime = try tlv.field(2).unsigned()
+            transitionTime = try TenthsOfSecond(tlv: tlv.field(2))
         }
     }
 
@@ -157,19 +156,21 @@ public enum ColorControl: Cluster {
         public var direction: Direction
         /// From 1.
         public var size: UInt8
-        /// Tenths of a second.
-        public var transitionTime: UInt8
+        /// This command has no room for more than 25.5 seconds.
+        public var transitionTime: TenthsOfSecond
 
-        public init(_ direction: Direction, size: UInt8, transitionTime: UInt8 = 0) {
+        public init(_ direction: Direction, size: UInt8, transitionTime: TenthsOfSecond = .zero) {
             self.direction = direction
             self.size = size
             self.transitionTime = transitionTime
         }
-        public var tlv: TLVValue { ColorControl.fields([direction.tlv, size.tlv, transitionTime.tlv]) }
+        public var tlv: TLVValue {
+            ColorControl.fields([direction.tlv, size.tlv, min(transitionTime.rawValue, 255).tlv])
+        }
         public init(tlv: TLVValue) throws(TLVError) {
             direction = try .init(tlv: tlv.field(0))
             size = try tlv.field(1).unsigned()
-            transitionTime = try tlv.field(2).unsigned()
+            transitionTime = TenthsOfSecond(rawValue: UInt16(try tlv.field(2).unsigned(UInt8.self)))
         }
     }
 
@@ -180,17 +181,16 @@ public enum ColorControl: Cluster {
         public static let id: CommandID = 0x03
         /// Up to 254.
         public var saturation: UInt8
-        /// Tenths of a second.
-        public var transitionTime: UInt16
+        public var transitionTime: TenthsOfSecond
 
-        public init(saturation: UInt8, transitionTime: UInt16 = 0) {
+        public init(saturation: UInt8, transitionTime: TenthsOfSecond = .zero) {
             self.saturation = saturation
             self.transitionTime = transitionTime
         }
         public var tlv: TLVValue { ColorControl.fields([saturation.tlv, transitionTime.tlv]) }
         public init(tlv: TLVValue) throws(TLVError) {
             saturation = try tlv.field(0).unsigned()
-            transitionTime = try tlv.field(1).unsigned()
+            transitionTime = try TenthsOfSecond(tlv: tlv.field(1))
         }
     }
 
@@ -222,19 +222,21 @@ public enum ColorControl: Cluster {
         public var direction: Direction
         /// From 1.
         public var size: UInt8
-        /// Tenths of a second.
-        public var transitionTime: UInt8
+        /// This command has no room for more than 25.5 seconds.
+        public var transitionTime: TenthsOfSecond
 
-        public init(_ direction: Direction, size: UInt8, transitionTime: UInt8 = 0) {
+        public init(_ direction: Direction, size: UInt8, transitionTime: TenthsOfSecond = .zero) {
             self.direction = direction
             self.size = size
             self.transitionTime = transitionTime
         }
-        public var tlv: TLVValue { ColorControl.fields([direction.tlv, size.tlv, transitionTime.tlv]) }
+        public var tlv: TLVValue {
+            ColorControl.fields([direction.tlv, size.tlv, min(transitionTime.rawValue, 255).tlv])
+        }
         public init(tlv: TLVValue) throws(TLVError) {
             direction = try .init(tlv: tlv.field(0))
             size = try tlv.field(1).unsigned()
-            transitionTime = try tlv.field(2).unsigned()
+            transitionTime = TenthsOfSecond(rawValue: UInt16(try tlv.field(2).unsigned(UInt8.self)))
         }
     }
 
@@ -247,10 +249,9 @@ public enum ColorControl: Cluster {
         public var hue: UInt8
         /// Up to 254.
         public var saturation: UInt8
-        /// Tenths of a second.
-        public var transitionTime: UInt16
+        public var transitionTime: TenthsOfSecond
 
-        public init(hue: UInt8, saturation: UInt8, transitionTime: UInt16 = 0) {
+        public init(hue: UInt8, saturation: UInt8, transitionTime: TenthsOfSecond = .zero) {
             self.hue = hue
             self.saturation = saturation
             self.transitionTime = transitionTime
@@ -259,7 +260,7 @@ public enum ColorControl: Cluster {
         public init(tlv: TLVValue) throws(TLVError) {
             hue = try tlv.field(0).unsigned()
             saturation = try tlv.field(1).unsigned()
-            transitionTime = try tlv.field(2).unsigned()
+            transitionTime = try TenthsOfSecond(tlv: tlv.field(2))
         }
     }
 
@@ -272,10 +273,9 @@ public enum ColorControl: Cluster {
         public var x: UInt16
         /// In 65536ths, up to 0xfeff.
         public var y: UInt16
-        /// Tenths of a second.
-        public var transitionTime: UInt16
+        public var transitionTime: TenthsOfSecond
 
-        public init(x: UInt16, y: UInt16, transitionTime: UInt16 = 0) {
+        public init(x: UInt16, y: UInt16, transitionTime: TenthsOfSecond = .zero) {
             self.x = x
             self.y = y
             self.transitionTime = transitionTime
@@ -284,7 +284,7 @@ public enum ColorControl: Cluster {
         public init(tlv: TLVValue) throws(TLVError) {
             x = try tlv.field(0).unsigned()
             y = try tlv.field(1).unsigned()
-            transitionTime = try tlv.field(2).unsigned()
+            transitionTime = try TenthsOfSecond(tlv: tlv.field(2))
         }
     }
 
@@ -318,10 +318,9 @@ public enum ColorControl: Cluster {
         public var x: Int16
         /// In 65536ths.
         public var y: Int16
-        /// Tenths of a second.
-        public var transitionTime: UInt16
+        public var transitionTime: TenthsOfSecond
 
-        public init(x: Int16, y: Int16, transitionTime: UInt16 = 0) {
+        public init(x: Int16, y: Int16, transitionTime: TenthsOfSecond = .zero) {
             self.x = x
             self.y = y
             self.transitionTime = transitionTime
@@ -330,7 +329,7 @@ public enum ColorControl: Cluster {
         public init(tlv: TLVValue) throws(TLVError) {
             x = try tlv.field(0).signed()
             y = try tlv.field(1).signed()
-            transitionTime = try tlv.field(2).unsigned()
+            transitionTime = try TenthsOfSecond(tlv: tlv.field(2))
         }
     }
 
@@ -341,17 +340,16 @@ public enum ColorControl: Cluster {
         public static let id: CommandID = 0x0a
         /// A million divided by kelvins, up to 0xfeff: more is warmer.
         public var mireds: UInt16
-        /// Tenths of a second.
-        public var transitionTime: UInt16
+        public var transitionTime: TenthsOfSecond
 
-        public init(mireds: UInt16, transitionTime: UInt16 = 0) {
+        public init(mireds: UInt16, transitionTime: TenthsOfSecond = .zero) {
             self.mireds = mireds
             self.transitionTime = transitionTime
         }
         public var tlv: TLVValue { ColorControl.fields([mireds.tlv, transitionTime.tlv]) }
         public init(tlv: TLVValue) throws(TLVError) {
             mireds = try tlv.field(0).unsigned()
-            transitionTime = try tlv.field(1).unsigned()
+            transitionTime = try TenthsOfSecond(tlv: tlv.field(1))
         }
     }
 
@@ -402,15 +400,15 @@ public enum ColorControl: Cluster {
         public var direction: Direction
         /// In mireds, from 1.
         public var size: UInt16
-        /// Tenths of a second.
-        public var transitionTime: UInt16
+        public var transitionTime: TenthsOfSecond
         /// Mireds to stop at, or 0 for the light's own limit.
         public var minimum: UInt16
         /// Mireds to stop at, or 0 for the light's own limit.
         public var maximum: UInt16
 
         public init(
-            _ direction: Direction, size: UInt16, transitionTime: UInt16 = 0, minimum: UInt16 = 0, maximum: UInt16 = 0
+            _ direction: Direction, size: UInt16, transitionTime: TenthsOfSecond = .zero, minimum: UInt16 = 0,
+            maximum: UInt16 = 0
         ) {
             self.direction = direction
             self.size = size
@@ -424,7 +422,7 @@ public enum ColorControl: Cluster {
         public init(tlv: TLVValue) throws(TLVError) {
             direction = try .init(tlv: tlv.field(0))
             size = try tlv.field(1).unsigned()
-            transitionTime = try tlv.field(2).unsigned()
+            transitionTime = try TenthsOfSecond(tlv: tlv.field(2))
             minimum = try tlv.field(3).unsigned()
             maximum = try tlv.field(4).unsigned()
         }

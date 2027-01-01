@@ -91,11 +91,11 @@ extension MatterDevice {
         setLight(OnOff.onOff, to: isOn, endpoint: endpoint)
         if isOn {
             setLight(OnOff.globalSceneControl, to: true, endpoint: endpoint)
-            if value(of: OnOff.onTime, endpoint: endpoint) == 0 {
-                setLight(OnOff.offWaitTime, to: 0, endpoint: endpoint)
+            if value(of: OnOff.onTime, endpoint: endpoint) == .zero {
+                setLight(OnOff.offWaitTime, to: .zero, endpoint: endpoint)
             }
         } else {
-            setLight(OnOff.onTime, to: 0, endpoint: endpoint)
+            setLight(OnOff.onTime, to: .zero, endpoint: endpoint)
         }
         updateLightTimer(endpoint)
         guard movesLevel, wasOn != isOn else { return }
@@ -110,12 +110,12 @@ extension MatterDevice {
     func turnOn(_ command: OnOff.OnWithTimedOff, endpoint: EndpointID) {
         let isOn = isOn(endpoint)
         if command.onlyWhenOn, !isOn { return }
-        let wait = value(of: OnOff.offWaitTime, endpoint: endpoint) ?? 0
-        if !isOn, wait > 0 {
+        let wait = value(of: OnOff.offWaitTime, endpoint: endpoint) ?? .zero
+        if !isOn, wait > .zero {
             setLight(OnOff.offWaitTime, to: min(wait, command.offWaitTime), endpoint: endpoint)
         } else {
             if !isOn { switchLight(true, endpoint: endpoint) }
-            let left = value(of: OnOff.onTime, endpoint: endpoint) ?? 0
+            let left = value(of: OnOff.onTime, endpoint: endpoint) ?? .zero
             setLight(OnOff.onTime, to: max(left, command.onTime), endpoint: endpoint)
             setLight(OnOff.offWaitTime, to: command.offWaitTime, endpoint: endpoint)
         }
@@ -123,9 +123,9 @@ extension MatterDevice {
     }
 
     /// The time that runs now: `OnTime` while the light is on, `OffWaitTime` while it is off. 0xffff never ends.
-    private func runningTime(_ endpoint: EndpointID) -> (attribute: OnOff.Attribute<UInt16>, left: UInt16)? {
+    private func runningTime(_ endpoint: EndpointID) -> (attribute: OnOff.Attribute<TenthsOfSecond>, left: UInt16)? {
         let attribute = isOn(endpoint) ? OnOff.onTime : OnOff.offWaitTime
-        guard let left = value(of: attribute, endpoint: endpoint), left > 0, left < 0xffff else { return nil }
+        guard let left = value(of: attribute, endpoint: endpoint)?.rawValue, left > 0, left < 0xffff else { return nil }
         return (attribute, left)
     }
 
@@ -146,10 +146,10 @@ extension MatterDevice {
     private func countDown(_ endpoint: EndpointID) async -> Bool {
         guard !Task.isCancelled, let (attribute, left) = runningTime(endpoint) else { return false }
         // Subscribers can count too: they hear of the start and of the end.
-        setLight(attribute, to: left - 1, endpoint: endpoint, isReported: left == 1)
+        setLight(attribute, to: TenthsOfSecond(rawValue: left - 1), endpoint: endpoint, isReported: left == 1)
         guard left == 1 else { return true }
         if attribute == OnOff.onTime {
-            setLight(OnOff.offWaitTime, to: 0, endpoint: endpoint)
+            setLight(OnOff.offWaitTime, to: .zero, endpoint: endpoint)
             switchLight(false, endpoint: endpoint)
             try? await save()
         }

@@ -11,9 +11,9 @@ private struct Home {
 
     init() async throws {
         let network = InMemoryNetwork()
-        let configuration = DeviceConfiguration(
+        let configuration = try DeviceConfiguration(
             vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "0001",
-            uniqueID: "5b1f0c", passcode: 20_202_021, discriminator: 3840)
+            uniqueID: "5b1f0c", passcode: Passcode(20_202_021), discriminator: Discriminator(3840))
         device = try await MatterDevice(
             configuration: configuration, endpoints: [.dimmableLight(id: 1)],
             attestation: MatterTestCredentials.deviceAttestation(), transport: network.transport(),
@@ -24,7 +24,7 @@ private struct Home {
             discovery: network.discovery)
         await controller.start()
         light = try await controller.commission(
-            configuration.setupPayload(), attestation: MatterTestCredentials.attestationPolicy)
+            configuration.setupPayload, attestation: MatterTestCredentials.attestationPolicy)
     }
 
     func stop() async {

@@ -4,7 +4,7 @@ import Testing
 
 @testable import Matter
 
-private let fast = SessionParameters(idleInterval: 20, activeInterval: 20)
+private let fast = SessionParameters(idleInterval: .milliseconds(20), activeInterval: .milliseconds(20))
 let policy = MatterTestCredentials.attestationPolicy
 
 private enum GeneralDiagnostics: Cluster {
@@ -17,10 +17,10 @@ struct Home {
     let network = InMemoryNetwork()
     private let keeper = Keeper()
 
-    static func configuration() -> DeviceConfiguration {
-        var configuration = DeviceConfiguration(
+    static func configuration() throws -> DeviceConfiguration {
+        var configuration = try DeviceConfiguration(
             vendorID: 0xfff1, productID: 0x8000, vendorName: "Example", productName: "Lamp", serialNumber: "1234",
-            uniqueID: "a1b2", passcode: 20_202_021, discriminator: 3840)
+            uniqueID: "a1b2", passcode: Passcode(20_202_021), discriminator: Discriminator(3840))
         configuration.sessionParameters = fast
         return configuration
     }
@@ -29,7 +29,7 @@ struct Home {
         port: UInt16 = 5540, endpoints: [DeviceEndpoint] = [.dimmableLight(id: 1), .temperatureSensor(id: 2)],
         storage: InMemoryStorage = InMemoryStorage(), savesEventLog: Bool = false
     ) async throws -> MatterDevice {
-        var configuration = Self.configuration()
+        var configuration = try Self.configuration()
         configuration.savesEventLog = savesEventLog
         let device = try await MatterDevice(
             configuration: configuration, endpoints: endpoints,
@@ -49,7 +49,7 @@ struct Home {
     }
 }
 
-func code() throws -> String { try Home.configuration().setupPayload().manualCode }
+func code() throws -> String { try Home.configuration().setupPayload.manualCode }
 
 func status(_ body: () async throws -> Void) async -> InteractionStatus? {
     do {
@@ -143,11 +143,11 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         #expect(await local.next() == false)
 
         // When
-        try await device.set(TemperatureMeasurement.measuredValue, to: 2150, endpoint: 2)
+        try await device.set(TemperatureMeasurement.measuredValue, to: .celsius(21.5), endpoint: 2)
         try await light.invoke(OnOff.On(), endpoint: 1)
 
         // Then
-        #expect(try await remote.next() == 2150)
+        #expect(try await remote.next() == .celsius(21.5))
         #expect(await local.next() == true)
     }
 
@@ -162,7 +162,8 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         // When
         let changes = Task {
             for value in 1...Int16.max {
-                try await device.set(TemperatureMeasurement.measuredValue, to: value, endpoint: 2)
+                try await device.set(
+                    TemperatureMeasurement.measuredValue, to: Temperature(rawValue: value), endpoint: 2)
                 try await Task.sleep(for: .milliseconds(2))
             }
         }
@@ -189,13 +190,14 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
 
         // When
         for value in 1...80 as ClosedRange<Int16> {
-            try await device.set(TemperatureMeasurement.measuredValue, to: value, endpoint: 2)
+            try await device.set(TemperatureMeasurement.measuredValue, to: Temperature(rawValue: value), endpoint: 2)
             // A report starts 10 ms after a change.
             let start = ContinuousClock.now + .milliseconds(10)
             try await Task.sleep(for: .milliseconds(9))
             while .now < start + .milliseconds(3) {
                 try await device.set(
-                    TemperatureMeasurement.measuredValue, to: .random(in: 100...20_000), endpoint: 2)
+                    TemperatureMeasurement.measuredValue, to: Temperature(rawValue: .random(in: 100...20_000)),
+                    endpoint: 2)
             }
         }
 
@@ -355,7 +357,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
     /// The SDK reads a zero start as the year 9999 and refuses the signature.
     @Test func certificatesHaveAStart() throws {
         let fabric = try FabricAuthority(vendorID: .test).fabric
-        #expect(fabric.root.notBefore != 0 && fabric.certificate.notBefore != 0)
+        #expect(fabric.root.notBefore != nil && fabric.certificate.notBefore != nil)
         let date = Array("210101000000Z".utf8)
         let body = fabric.root.toBeSigned
         #expect(body.indices.contains { body[$0...].starts(with: date) })

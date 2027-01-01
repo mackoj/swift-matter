@@ -149,7 +149,7 @@ extension MatterDevice {
         cluster.add(0x0003, priority: .critical)
         cluster.on(0x00, privilege: .manage) { _, _ in throw InteractionStatus.constraintError }
         cluster.on(0x01, response: 0x02, privilege: .operate) { _, context in
-            .fields([0: await context.device.uptimeMilliseconds.tlv, 1: .null])
+            .fields([0: UInt64.milliseconds(of: await context.device.uptime).tlv, 1: .null])
         }
         return cluster
     }
@@ -389,13 +389,13 @@ extension MatterDevice {
 
     fileprivate func openEnhancedWindow(_ fields: TLVValue, context: CommandContext) async throws {
         let seconds = try fields.field(0).unsigned(UInt16.self)
-        let discriminator = try fields.field(2).unsigned(UInt16.self)
+        let discriminator = try? Discriminator(try fields.field(2).unsigned())
         let iterations = try fields.field(3).unsigned(UInt32.self)
         guard window == nil, failSafe == nil else { throw Self.windowError(2) }
         guard let index = context.fabric, let fabric = fabrics.first(where: { $0.index == index }) else {
             throw InteractionStatus.unsupportedAccess
         }
-        guard (180...900).contains(seconds), discriminator < 4096 else { throw InteractionStatus.invalidCommand }
+        guard (180...900).contains(seconds), let discriminator else { throw InteractionStatus.invalidCommand }
         guard
             let verifier = try? PasscodeVerifier(
                 serialized: fields.field(1).octets(), salt: fields.field(4).octets(), iterations: iterations)

@@ -44,14 +44,14 @@ extension MatterTransport {
 
 /// A node ready to be commissioned, as DNS-SD describes it.
 public struct CommissionableNode: Hashable, Sendable {
-    public var discriminator: UInt16
+    public var discriminator: Discriminator
     public var vendorID: VendorID?
     public var productID: ProductID?
     public var name: String?
     public var addresses: [PeerAddress]
 
     public init(
-        discriminator: UInt16, vendorID: VendorID? = nil, productID: ProductID? = nil, name: String? = nil,
+        discriminator: Discriminator, vendorID: VendorID? = nil, productID: ProductID? = nil, name: String? = nil,
         addresses: [PeerAddress]
     ) {
         self.discriminator = discriminator
@@ -68,7 +68,8 @@ public enum MatterAdvertisement: Hashable, Sendable {
     ///
     /// - Parameter isEnhanced: the window was opened by an administrator with a one-time passcode.
     case commissionable(
-        discriminator: UInt16, vendorID: VendorID, productID: ProductID, deviceType: DeviceTypeID?, name: String?,
+        discriminator: Discriminator, vendorID: VendorID, productID: ProductID, deviceType: DeviceTypeID?,
+        name: String?,
         isEnhanced: Bool)
     /// Under `_matter._tcp`: the node is reachable on a fabric.
     case operational(compressedFabricID: UInt64, nodeID: NodeID)

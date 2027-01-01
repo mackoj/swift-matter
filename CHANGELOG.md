@@ -14,6 +14,13 @@
 - Two endpoints with one number, two clusters of a kind or whites that don't exist make `MatterDevice.init` throw a
   `DeviceDescriptionError`. They used to stop the program.
 - Features have names, and a controller reads them: `light.read(LevelControl.featureMap, endpoint: 1)`.
+- **Breaking:** numbers have their unit. `.celsius(21.5)` and `.percent(45)` for the sensors, `.seconds(1.5)` for a fade,
+  `Duration` for `updates(minInterval:maxInterval:)`, `SessionParameters` and the time of an event, `MatterDate` for a
+  certificate. The protocol's own number stays at hand in `rawValue`.
+- **Breaking:** `Passcode` and `Discriminator` are valid once they exist, and can be drawn with `random()`.
+  `SetupPayload.init` and `DeviceConfiguration.setupPayload`, now a property, don't throw anymore.
+  `SetupPayload.discriminator` is `nil` for a code made of digits, and `matches(_:)` finds its device.
+- **Breaking:** `DeviceConfiguration.init` throws for a name or a serial number that is too long, and takes the versions.
 - Swift 6.2.3 or later.
 
 Fixed: a command or a write too large for a message stopped the program. It throws `MatterError.protocolViolation`.

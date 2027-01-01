@@ -40,9 +40,13 @@ public struct MatterCertificate: Hashable, Sendable {
     public let issuer: [NameAttribute]
     public let subject: [NameAttribute]
     /// Seconds since 2000-01-01T00:00:00Z, or zero for no date.
-    public let notBefore: UInt32
+    private let start: UInt32
     /// Seconds since 2000-01-01T00:00:00Z, or zero for a certificate that never expires.
-    public let notAfter: UInt32
+    private let end: UInt32
+    /// When it becomes valid, or `nil` when it doesn't say.
+    public var notBefore: MatterDate? { start == 0 ? nil : MatterDate(epochSeconds: start) }
+    /// When it expires, or `nil` for never.
+    public var notAfter: MatterDate? { end == 0 ? nil : MatterDate(epochSeconds: end) }
     public let publicKey: [UInt8]
     let extensions: [Extension]
     let signature: [UInt8]
@@ -110,9 +114,9 @@ public struct MatterCertificate: Hashable, Sendable {
             self.encoded = encoded
             serialNumber = try tlv.field(1).octets()
             issuer = try Self.name(try tlv.field(3))
-            notBefore = try tlv.field(4).unsigned()
-            notAfter = try tlv.field(5).unsigned()
-            guard notAfter == 0 || notBefore < notAfter else { throw .unexpectedValue }
+            start = try tlv.field(4).unsigned()
+            end = try tlv.field(5).unsigned()
+            guard end == 0 || start < end else { throw .unexpectedValue }
             subject = try Self.name(try tlv.field(6))
             publicKey = try tlv.field(9).octets(count: 65)
             guard case .list(let members) = try tlv.field(10) else { throw .unexpectedValue }
@@ -217,7 +221,7 @@ public struct MatterCertificate: Hashable, Sendable {
 
     /// The `TBSCertificate` of the X.509 form.
     var toBeSigned: [UInt8] {
-        let validity = DER.sequence(Self.time(notBefore), Self.time(notAfter))
+        let validity = DER.sequence(Self.time(start), Self.time(end))
         return DER.sequence(
             DER.element(0xa0, DER.integer([2])), DER.element(0x02, serialNumber),
             DER.sequence(DER.OID.ecdsaWithSHA256), Self.der(issuer), validity, Self.der(subject),
