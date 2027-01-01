@@ -1,10 +1,18 @@
 // Commissions one of the SDK's example lights and uses it.
 //
-//     interop-controller <setup code>
+//     interop-controller <setup code> [groups]
+//
+// With `groups`, it commands the light as a member of a group instead.
 import Foundation
 import Matter
 import MatterNIO
 import MatterTestCredentials
+
+actor MemoryStorage: MatterStorage {
+    private var bytes: [UInt8]?
+    func load() -> [UInt8]? { bytes }
+    func save(_ bytes: [UInt8]) { self.bytes = bytes }
+}
 
 struct Failure: Error {
     var step: String
@@ -24,6 +32,7 @@ func run() async throws {
     let light = try await controller.commission(
         code: CommandLine.arguments[1], attestation: MatterTestCredentials.attestationPolicy)
     print("ok commission, with attestation")
+    if CommandLine.arguments.last == "groups" { return try await useGroups(light, controller) }
 
     try await light.invoke(OnOff.Off(), endpoint: 1)
     try check(try await light.read(OnOff.onOff, endpoint: 1) == false, "command and read")
@@ -86,6 +95,30 @@ func run() async throws {
     try check(try await shared.read(OnOff.onOff, endpoint: 1) == true, "remove the first fabric")
     await controller.stop()
     await other.stop()
+}
+
+/// One message commands a group, and nothing answers it.
+func useGroups(_ light: MatterNode, _ controller: MatterController) async throws {
+    let accessControlList = Attribute<[TLVValue]>(0x001f, 0x0000)
+    let entries = try await light.read(accessControlList, endpoint: 0)
+    var values = light.values(of: OnOff.onOff, endpoint: 1).makeAsyncIterator()
+    let isOn = try await values.next()
+
+    let groups = try await MatterGroups(controller: controller, storage: MemoryStorage())
+    let group = try await groups.create(name: "Kitchen")
+    try await groups.add(light, endpoint: 1, to: group)
+    try check(
+        try await light.invoke(Groups.ViewGroup(group: group.id), endpoint: 1).name == "Kitchen", "join a group")
+    try await groups.invoke(OnOff.Toggle(), on: group)
+    try check(try await values.next() != isOn, "command a group")
+    try await groups.invoke(OnOff.Toggle(), on: group)
+    try check(try await values.next() == isOn, "command it again")
+
+    try await groups.remove(light, endpoint: 1, from: group)
+    let groupKeyMap = Attribute<[TLVValue]>(0x003f, 0x0000)
+    try check(try await light.read(groupKeyMap, endpoint: 0).isEmpty, "leave a group")
+    try check(try await light.read(accessControlList, endpoint: 0).count == entries.count, "without a trace")
+    await controller.stop()
 }
 
 try await run()

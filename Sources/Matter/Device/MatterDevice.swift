@@ -1,4 +1,4 @@
-/// Keeps a device's fabrics and settings across restarts. The bytes hold private keys: protect them.
+/// Keeps a device's fabrics and settings, or a controller's groups, across restarts. The bytes hold keys: protect them.
 public protocol MatterStorage: Sendable {
     /// What was last saved, or `nil` the first time.
     func load() async throws -> [UInt8]?
@@ -67,7 +67,8 @@ public actor MatterDevice {
     struct FailSafe {
         var fabrics: [Fabric]
         var accessControl: TLVValue
-        var groupKeySets: [FabricIndex: [UInt16: TLVValue]]
+        /// As key sets.
+        var identityProtectionKeys: [FabricIndex: TLVValue]
         /// The fail-safe can't be extended beyond this (MaxCumulativeFailsafeSeconds).
         var deadline = ContinuousClock.now + .seconds(900)
         /// The fabric that armed it, or that was added under it.
@@ -129,6 +130,8 @@ public actor MatterDevice {
     /// Keyed by complete paths.
     var values: [AttributePath: TLVValue] = [:]
     var groupKeySets: [FabricIndex: [UInt16: TLVValue]] = [:]
+    var groups: [EndpointGroup] = []
+    var groupUpdate: Task<Void, Never>?
     var rebootCount: UInt16 = 0
     /// The index given last. The next fabric gets the one after, so that nobody takes it for one that left.
     var lastFabricIndex: UInt8 = 0
@@ -165,7 +168,7 @@ public actor MatterDevice {
         defaultVerifier = try PasscodeVerifier(passcode: configuration.passcode)
 
         var all: [EndpointID: DeviceEndpoint] = [:]
-        for endpoint in [Self.rootEndpoint(configuration)] + endpoints {
+        for endpoint in [Self.rootEndpoint(configuration, others: endpoints)] + endpoints {
             precondition(all[endpoint.id] == nil, "two endpoints with the same identifier")
             all[endpoint.id] = endpoint
         }
@@ -195,7 +198,10 @@ public actor MatterDevice {
         // Why it started is unknown.
         record(.fields([0: .uint(0)]), at: Self.bootReasonPath)
         isStarted = true
-        await layer.start { [weak self] exchange, message in await self?.handle(message, on: exchange) }
+        await layer.start(
+            handler: { [weak self] exchange, message in await self?.handle(message, on: exchange) },
+            groupHandler: { [weak self] message in await self?.handle(message) })
+        await updateGroups()
         try await save()
         if fabrics.isEmpty {
             openWindow(verifier: defaultVerifier, discriminator: configuration.discriminator, opener: nil, for: nil)
@@ -451,7 +457,7 @@ public actor MatterDevice {
             3: .array(
                 groupKeySets.flatMap { fabric, sets in sets.values.map { .fields([0: fabric.tlv, 1: $0]) } }),
             4: rebootCount.tlv, 5: lastFabricIndex.tlv, 6: eventLog.reserveNumbers().tlv,
-            7: configuration.savesEventLog ? .array(eventLog.entries.map(\.tlv)) : nil,
+            7: configuration.savesEventLog ? .array(eventLog.entries.map(\.tlv)) : nil, 8: .array(groups.map(\.tlv)),
         ]).encoded()
         let previous = saving
         let storage = storage
@@ -477,6 +483,8 @@ public actor MatterDevice {
                 let set = try item.field(1)
                 groupKeySets[try FabricIndex(tlv: item.field(0)), default: [:]][try set.field(0).unsigned()] = set
             }
+            // Older versions had no groups.
+            groups = try tlv[8]?.elements().compactMap { try EndpointGroup(tlv: $0).keeping(where: hasGroups) } ?? []
             rebootCount = try tlv.field(4).unsigned()
             // Version 0.1.0 did not keep it.
             lastFabricIndex = try tlv[5]?.unsigned() ?? fabrics.map(\.index.rawValue).max() ?? 0

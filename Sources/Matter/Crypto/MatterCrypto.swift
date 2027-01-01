@@ -76,6 +76,12 @@ struct AESCCM: Sendable {
         return MatterCrypto.isEqualInConstantTime(tag, expected) ? plaintext : nil
     }
 
+    /// Hides or reveals the header of a message: encryption alone, as CCM does for the text.
+    func maskingHeader(_ bytes: [UInt8], nonce: [UInt8]) throws -> [UInt8] {
+        let blank = [UInt8](repeating: 0, count: Self.tagCount)
+        return Array(try AES._CTR.encrypt(blank + bytes, using: key, nonce: counter(nonce)).dropFirst(Self.tagCount))
+    }
+
     /// Flags (a two-byte length field), nonce, and a zero counter.
     private func counter(_ nonce: [UInt8]) throws -> AES._CTR.Nonce {
         precondition(nonce.count == Self.nonceCount)

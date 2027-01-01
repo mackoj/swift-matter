@@ -38,12 +38,14 @@ extension MatterDevice {
         return cluster
     }
 
-    static func rootEndpoint(_ configuration: DeviceConfiguration) -> DeviceEndpoint {
+    /// - Parameter others: the device's other endpoints.
+    static func rootEndpoint(_ configuration: DeviceConfiguration, others: [DeviceEndpoint]) -> DeviceEndpoint {
         DeviceEndpoint(
             id: 0, deviceTypes: [.init(id: 0x0016, revision: 3)],
             clusters: [
                 accessControl(), basicInformation(configuration), generalCommissioning(), networkCommissioning(),
-                generalDiagnostics(), administratorCommissioning(), operationalCredentials(), groupKeyManagement(),
+                generalDiagnostics(), administratorCommissioning(), operationalCredentials(),
+                groupKeyManagement(others),
             ])
     }
 
@@ -243,40 +245,6 @@ extension MatterDevice {
     }
 
     /// Keeps the key sets that administrators write. The library does not take part in group messaging.
-    private static func groupKeyManagement() -> ClusterServer {
-        var cluster = ClusterServer(id: 0x003f, revision: 2)
-        cluster.attributes[0x0000] = ClusterServer.AttributeServer(
-            source: .stored(.array([])), writePrivilege: .manage, isPersistent: true, sensitiveFields: [],
-            validate: { value in
-                // MaxGroupsPerFabric is zero.
-                guard try value.elements().isEmpty else { throw InteractionStatus.resourceExhausted }
-            })
-        cluster.add(0x0001, .array([]))
-        cluster.add(0x0002, .uint(0))
-        cluster.add(0x0003, .uint(1))
-        cluster.on(0x00, isFabricScoped: true) { fields, context in
-            try await context.device.writeKeySet(fields.field(0), context: context)
-            return nil
-        }
-        cluster.on(0x01, response: 0x02, isFabricScoped: true) { fields, context in
-            let id = try fields.field(0).unsigned(UInt16.self)
-            let sets = try await context.device.keySets(context)
-            guard case .structure(let members)? = sets[id] else { throw InteractionStatus.notFound }
-            // The keys never leave the device.
-            let hidden = members.map {
-                [2, 4, 6].map(TLVTag.context).contains($0.tag) ? TLVElement(tag: $0.tag, value: .null) : $0
-            }
-            return .fields([0: .structure(hidden)])
-        }
-        cluster.on(0x03, isFabricScoped: true) { fields, context in
-            try await context.device.removeKeySet(fields.field(0).unsigned(), context: context)
-            return nil
-        }
-        cluster.on(0x04, response: 0x05, isFabricScoped: true) { _, context in
-            .fields([0: Array(try await context.device.keySets(context).keys).sorted().tlv])
-        }
-        return cluster
-    }
 }
 
 // MARK: - Commands
@@ -344,7 +312,7 @@ extension MatterDevice {
         if failSafe == nil {
             failSafe = FailSafe(
                 fabrics: fabrics, accessControl: values[Self.accessControlPath] ?? .array([]),
-                groupKeySets: groupKeySets, fabric: fabric)
+                identityProtectionKeys: groupKeySets.compactMapValues { $0[0] }, fabric: fabric)
         }
         failSafe?.timer?.cancel()
         let end = min(.now + .seconds(Int(seconds)), failSafe?.deadline ?? .now)
@@ -371,14 +339,19 @@ extension MatterDevice {
         self.failSafe = nil
         let added = Set(fabrics.map(\.index)).subtracting(failSafe.fabrics.map(\.index))
         fabrics = failSafe.fabrics
-        groupKeySets = failSafe.groupKeySets
-        for index in added { eventLog.forget(index) }
+        // The other fabrics' group keys have nothing to do with it, but the identity protection key goes with the fabric.
+        for index in groupKeySets.keys { groupKeySets[index]?[0] = failSafe.identityProtectionKeys[index] }
+        for index in added {
+            eventLog.forget(index)
+            forgetGroups(of: index)
+        }
         setValue(failSafe.accessControl, at: Self.accessControlPath)
         setBreadcrumb(.uint(0))
         markFabricsChanged()
         await layer.closeSessions(except: session) {
             if case .node(_, let fabric, _) = $0 { added.contains(fabric) } else { true }
         }
+        await updateGroups()
         try? await save()
         try? await advertise()
     }
@@ -589,7 +562,7 @@ extension MatterDevice {
     fileprivate func removeFabric(_ index: FabricIndex, context: CommandContext) async throws -> TLVValue {
         guard fabrics.contains(where: { $0.index == index }) else { return Self.response(.invalidFabricIndex) }
         try await removeFabric(index, keeping: context.session)
-        if index == context.fabric { endingSessions.insert(context.session) }
+        if index == context.fabric, let session = context.session { endingSessions.insert(session) }
         return Self.response(.ok, fabric: index)
     }
 
@@ -602,14 +575,12 @@ extension MatterDevice {
         await reportLast(BasicInformation.Leave.self) { if case .node(_, index, _) = $0 { true } else { false } }
         eventLog.forget(index)
         fabrics.removeAll { $0.index == index }
-        groupKeySets[index] = nil
-        for path in [Self.accessControlPath, AttributePath(endpoint: 0, cluster: 0x003f, attribute: 0x0000)] {
-            if let list = values[path] { setValue(without(list), at: path) }
-        }
+        forgetGroups(of: index)
+        if let list = values[Self.accessControlPath] { setValue(without(list), at: Self.accessControlPath) }
         // An armed fail-safe must not bring it back.
         if let armed = failSafe {
             failSafe?.fabrics.removeAll { $0.index == index }
-            failSafe?.groupKeySets[index] = nil
+            failSafe?.identityProtectionKeys[index] = nil
             failSafe?.accessControl = without(armed.accessControl)
         }
         markFabricsChanged()
@@ -618,36 +589,10 @@ extension MatterDevice {
             markWindowChanged()
         }
         await layer.closeSessions(except: session) { if case .node(_, index, _) = $0 { true } else { false } }
+        await updateGroups()
         try await save()
         // Without a fabric, nobody could open the window again.
         if fabrics.isEmpty, window == nil { try await openCommissioningWindow(for: configuration.commissioningTimeout) }
         try await advertise()
-    }
-
-    // Group Key Management
-
-    fileprivate func keySets(_ context: CommandContext) throws -> [UInt16: TLVValue] {
-        guard let fabric = context.fabric else { throw InteractionStatus.unsupportedAccess }
-        return groupKeySets[fabric] ?? [:]
-    }
-
-    fileprivate func writeKeySet(_ set: TLVValue, context: CommandContext) async throws {
-        guard let fabric = context.fabric else { throw InteractionStatus.unsupportedAccess }
-        // MaxGroupKeysPerFabric is 1, and the identity protection key takes it.
-        guard try set.field(0).unsigned(UInt16.self) == 0 else { throw InteractionStatus.resourceExhausted }
-        let key = try set.field(2).octets(count: 16)
-        guard let position = fabrics.firstIndex(where: { $0.index == fabric }) else { throw InteractionStatus.notFound }
-        let old = fabrics[position]
-        fabrics[position] = try Fabric(
-            index: old.index, root: old.root, intermediate: old.intermediate, certificate: old.certificate,
-            key: old.key, epochKey: key, vendorID: old.vendorID, label: old.label)
-        groupKeySets[fabric, default: [:]][0] = set
-        try await save()
-    }
-
-    fileprivate func removeKeySet(_ id: UInt16, context: CommandContext) throws {
-        // The identity protection key stays, and there is no other.
-        guard id != 0 else { throw InteractionStatus.invalidCommand }
-        throw InteractionStatus.notFound
     }
 }

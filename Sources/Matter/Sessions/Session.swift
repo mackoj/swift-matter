@@ -37,20 +37,23 @@ struct ReplayWindow: Hashable, Sendable {
 
     /// Returns whether `counter` is new, and records it.
     ///
-    /// - Parameter isLenient: unencrypted counters restart with the sender, so one far behind counts as new.
-    mutating func accept(_ counter: UInt32, isLenient: Bool = false) -> Bool {
+    /// - Parameters:
+    ///   - isLenient: unencrypted counters restart with the sender, so one far behind counts as new.
+    ///   - rollsOver: a group counter outlives its keys and starts again from zero, so that the half of the numbers
+    ///     after the highest counts as new.
+    mutating func accept(_ counter: UInt32, isLenient: Bool = false, rollsOver: Bool = false) -> Bool {
         guard let highest else {
             self.highest = counter
             return true
         }
-        if counter > highest {
-            let shift = counter - highest
+        if rollsOver ? (1..<1 << 31).contains(counter &- highest) : counter > highest {
+            let shift = counter &- highest
             seen = shift > 32 ? 0 : (shift == 32 ? 0 : seen << shift) | 1 << (shift - 1)
             self.highest = counter
             return true
         }
         if counter == highest { return false }
-        let position = highest - counter - 1
+        let position = highest &- counter &- 1
         guard position < 32 else {
             guard isLenient else { return false }
             self.highest = counter
@@ -77,12 +80,14 @@ struct SessionKeys: Hashable, Sendable {
     }
 }
 
-/// Who is at the other end of a secure session.
+/// Who is at the other end of a secure session, or sent a message to a group.
 enum SessionPeer: Hashable, Sendable {
     /// Someone who knows the setup code, during commissioning.
     case commissioning
     /// A node of a fabric, proved by its certificate.
     case node(NodeID, fabric: FabricIndex, authenticatedTags: [UInt32])
+    /// Some member of a group: anyone who has the key can name any node as the sender.
+    case group(GroupID, fabric: FabricIndex)
 }
 
 struct SecureSession: Sendable {
@@ -128,7 +133,7 @@ struct SecureSession: Sendable {
         let header = MessageHeader(sessionID: peerID, counter: counter)
         do {
             let sealed = try sendCipher.seal(
-                message.encoded, nonce: Self.nonce(header, node: localNode), authenticating: header.encoded)
+                message.encoded, nonce: header.nonce(node: localNode), authenticating: header.encoded)
             return (header.encoded + sealed, counter)
         } catch {
             throw .protocolViolation("message too large")
@@ -136,14 +141,10 @@ struct SecureSession: Sendable {
     }
 
     func open(_ payload: [UInt8], header: MessageHeader, headerBytes: [UInt8]) -> Message? {
-        let nonce = Self.nonce(header, node: peerNode)
+        let nonce = header.nonce(node: peerNode)
         guard payload.count <= 0xffff,
             let plain = try? receiveCipher.open(payload, nonce: nonce, authenticating: headerBytes)
         else { return nil }
         return Message(plain)
-    }
-
-    private static func nonce(_ header: MessageHeader, node: NodeID) -> [UInt8] {
-        [header.securityFlags] + header.counter.littleEndianBytes + node.rawValue.littleEndianBytes
     }
 }

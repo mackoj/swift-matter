@@ -48,9 +48,8 @@ public struct Fabric: Hashable, Sendable {
                 count: 8))
     }
 
-    /// The operational group key derived from the epoch key (section 4.17.2).
     var identityProtectionKey: [UInt8] {
-        MatterCrypto.hkdf(epochKey, salt: compressedID.bigEndianBytes, info: "GroupKey v1.0", count: 16)
+        GroupKey.operationalKey(epochKey: epochKey, compressedFabricID: compressedID)
     }
 
     /// Tells the node a CASE initiator wants, without naming it (section 4.14.2.4).
@@ -58,6 +57,16 @@ public struct Fabric: Hashable, Sendable {
         MatterCrypto.hmac(
             key: identityProtectionKey,
             initiatorRandom + root.publicKey + fabricID.rawValue.littleEndianBytes + node.rawValue.littleEndianBytes)
+    }
+
+    /// Where the messages to one of the fabric's groups go.
+    func multicastAddress(of group: GroupID) -> PeerAddress {
+        let id = fabricID.rawValue.bigEndianBytes
+        let bytes: [UInt8] = [0xff, 0x35, 0x00, 0x40, 0xfd] + id + [0x00] + group.rawValue.bigEndianBytes
+        let parts = stride(from: 0, to: bytes.count, by: 2).map {
+            String(UInt16(bigEndian: bytes[$0...$0 + 1]), radix: 16)
+        }
+        return PeerAddress(host: parts.joined(separator: ":"))
     }
 
     /// The instance name of one of the fabric's nodes under `_matter._tcp`.

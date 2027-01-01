@@ -65,6 +65,7 @@ extension DeviceTypeID: TLVConvertible {}
 extension NodeID: TLVConvertible {}
 extension FabricID: TLVConvertible {}
 extension FabricIndex: TLVConvertible {}
+extension GroupID: TLVConvertible {}
 
 extension MatterIdentifier where Self: TLVConvertible {
     public var tlv: TLVValue { .uint(UInt64(rawValue)) }

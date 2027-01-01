@@ -1,4 +1,4 @@
-// A dimmable light and a temperature sensor, for `chip-tool` to use.
+// A dimmable light, a temperature sensor and a light, for `chip-tool` to use.
 //
 //     interop-device <state file>
 import Dispatch
@@ -19,7 +19,8 @@ let configuration = DeviceConfiguration(
     vendorID: 0xfff1, productID: 0x8000, vendorName: "Example", productName: "Swift Lamp", serialNumber: "SW-1",
     uniqueID: "swift-lamp-1", passcode: 20_202_021, discriminator: 3840)
 let device = try await MatterDevice(
-    configuration: configuration, endpoints: [.dimmableLight(id: 1), .temperatureSensor(id: 2, value: 2000)],
+    configuration: configuration,
+    endpoints: [.dimmableLight(id: 1), .temperatureSensor(id: 2, value: 2000), .onOffLight(id: 3)],
     attestation: MatterTestCredentials.deviceAttestation(), transport: UDPTransport(port: UDPTransport.matterPort),
     discovery: MulticastDiscovery(), storage: FileStorage(url: URL(fileURLWithPath: CommandLine.arguments[1])))
 try await device.start()

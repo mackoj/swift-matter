@@ -37,6 +37,40 @@ private let loopbacks: [String] = {
         try await server.close()
     }
 
+    @Test func aMulticastAddressReachesThoseThatListen() async throws {
+        // Given
+        let group = "ff35:40:fd11:2233:4455:6677:8800:102"
+        let server = try await UDPTransport()
+        let client = try await UDPTransport()
+        var received = server.datagrams.makeAsyncIterator()
+        let address = PeerAddress(host: group, port: server.localPort)
+        let end = PeerAddress(host: "127.0.0.1", port: server.localPort)
+        guard try !UDPTransport.multicastInterfaces().isEmpty else {
+            // Without a local network over IPv6, both ends say so.
+            await #expect(throws: MatterError.notFound) { try await server.listen(to: [group]) }
+            await #expect(throws: (any Error).self) {
+                try await client.send(Datagram(bytes: [1], address: address))
+            }
+            return
+        }
+
+        // When
+        try await client.send(Datagram(bytes: [1], address: address))
+        try await client.send(Datagram(bytes: [2], address: end))
+
+        // Then
+        #expect(await received.next()?.bytes == [2])
+
+        // When
+        try await server.listen(to: [group])
+        try await client.send(Datagram(bytes: [3], address: address))
+
+        // Then
+        #expect(await received.next()?.bytes == [3])
+        try await client.close()
+        try await server.close()
+    }
+
     @Test func scopedAddressesRoundTrip() throws {
         let loopback = try #require(
             ["lo0", "lo"].first { (try? SocketAddress(.init(host: "fe80::1%\($0)"), mapped: true)) != nil })

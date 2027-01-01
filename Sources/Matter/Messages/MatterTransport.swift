@@ -30,6 +30,15 @@ public protocol MatterTransport: Sendable {
     /// What arrives. It is iterated once.
     var datagrams: AsyncStream<Datagram> { get }
     func send(_ datagram: Datagram) async throws
+    /// Replaces the multicast addresses this node receives datagrams from, besides its own. They are for messages to
+    /// groups, which come to port 5540.
+    ///
+    /// By default it does nothing: a device then never hears those messages.
+    func listen(to multicastHosts: Set<String>) async throws
+}
+
+extension MatterTransport {
+    public func listen(to multicastHosts: Set<String>) async throws {}
 }
 
 /// A node ready to be commissioned, as DNS-SD describes it.

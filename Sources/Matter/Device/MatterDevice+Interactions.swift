@@ -20,6 +20,37 @@ extension MatterDevice {
         }
     }
 
+    /// Carries out a command or a write sent to a group, on each endpoint that is in it. Nothing is answered.
+    func handle(_ message: MessageLayer.GroupMessage) async {
+        guard message.message.protocolID == ProtocolID.interactionModel,
+            let group = groups.first(where: { $0.fabric == message.fabric && $0.id == message.group })
+        else { return }
+        let peer = SessionPeer.group(group.id, fabric: group.fabric)
+        switch InteractionOpcode(rawValue: message.message.opcode) {
+        case .invokeRequest:
+            guard let request = try? InvokeRequest(message.message.payload, endpoint: 0), !request.isTimed,
+                var item = request.items.first, request.items.count == 1
+            else { return }
+            for endpoint in group.endpoints {
+                item.path.endpoint = endpoint
+                _ = await invoke(item, peer: peer, session: nil, isTimed: false)
+            }
+        case .writeRequest:
+            guard let request = try? WriteRequest(message.message.payload), !request.isTimed else { return }
+            let items = request.items.flatMap { item in
+                group.endpoints.map { endpoint in
+                    var item = item
+                    item.path.endpoint = endpoint
+                    return item
+                }
+            }
+            var checked: [AttributePath: InteractionStatus?] = [:]
+            _ = write(items, peer: peer, checked: &checked)
+            try? await save()
+        default: return
+        }
+    }
+
     private func pair(_ request: [UInt8], on exchange: Exchange) async {
         guard let window, !isPairing else {
             try? await layer.send(exchange, .statusReport, StatusReport.busy.encoded)
@@ -65,7 +96,7 @@ extension MatterDevice {
             guard let item = request.items.first, request.items.count == 1 else {
                 throw InteractionStatus.invalidAction
             }
-            let result = await invoke(item, session: session, key: exchange.session, isTimed: isTimed)
+            let result = await invoke(item, peer: session.peer, session: exchange.session, isTimed: isTimed)
             if endingSessions.remove(exchange.session) != nil { await layer.endSession(after: exchange) }
             if !request.suppressesResponse {
                 try await layer.send(exchange, .invokeResponse, InvokeResponse(items: [result]).encoded)
@@ -92,20 +123,19 @@ extension MatterDevice {
     func fabric(of peer: SessionPeer) -> FabricIndex? {
         switch peer {
         case .commissioning: failSafe?.fabric
-        case .node(_, let fabric, _): fabric
+        case .node(_, let fabric, _), .group(_, let fabric): fabric
         }
     }
 
     func isAllowed(
         _ privilege: AccessPrivilege, peer: SessionPeer, cluster: ClusterID, endpoint: EndpointID
     ) -> Bool {
-        guard case .node(let node, let fabric, let tags) = peer else { return true }
+        if peer == .commissioning { return true }
         guard case .array(let entries)? = values[Self.accessControlPath] else { return false }
         let deviceTypes = endpoints[endpoint]?.deviceTypes.map(\.id) ?? []
         return entries.contains { entry in
-            guard let entry = try? AccessControlEntry(tlv: entry), entry.fabric == fabric else { return false }
-            return entry.grants(
-                privilege, to: node, tags: tags, cluster: cluster, endpoint: endpoint, deviceTypes: deviceTypes)
+            (try? AccessControlEntry(tlv: entry))?.grants(
+                privilege, to: peer, cluster: cluster, endpoint: endpoint, deviceTypes: deviceTypes) ?? false
         }
     }
 
@@ -236,26 +266,30 @@ extension MatterDevice {
         while true {
             let request = try WriteRequest(payload)
             guard request.isTimed == isTimed else { throw InteractionStatus.timedRequestMismatch }
-            var statuses: [WriteResponse.AttributeStatus] = []
-            for item in request.items {
-                var status = StatusCode(.success)
-                do {
-                    if checked[item.path] == nil {
-                        checked[item.path] = .some(writeProblem(item, peer: session.peer))
-                    }
-                    if let problem = checked[item.path] ?? nil { throw problem }
-                    try apply(item, peer: session.peer)
-                } catch {
-                    status = StatusCode(for: error)
-                }
-                statuses.append(WriteResponse.AttributeStatus(path: item.path, appends: item.appends, status: status))
-            }
+            let statuses = write(request.items, peer: session.peer, checked: &checked)
+            if request.items.contains(where: { $0.path == Self.groupKeyMapPath }) { await updateGroups() }
             try await save()
             if !request.suppressesResponse {
                 try await layer.send(exchange, .writeResponse, WriteResponse(statuses: statuses).encoded)
             }
             guard request.hasMore else { return }
             payload = try await layer.expect(exchange, .writeRequest, timeout: .seconds(30)).payload
+        }
+    }
+
+    private func write(
+        _ items: [WriteRequest.Item], peer: SessionPeer, checked: inout [AttributePath: InteractionStatus?]
+    ) -> [WriteResponse.AttributeStatus] {
+        items.map { item in
+            var status = StatusCode(.success)
+            do {
+                if checked[item.path] == nil { checked[item.path] = .some(writeProblem(item, peer: peer)) }
+                if let problem = checked[item.path] ?? nil { throw problem }
+                try apply(item, peer: peer)
+            } catch {
+                status = StatusCode(for: error)
+            }
+            return WriteResponse.AttributeStatus(path: item.path, appends: item.appends, status: status)
         }
     }
 
@@ -318,7 +352,7 @@ extension MatterDevice {
     // MARK: Invoke
 
     private func invoke(
-        _ item: InvokeRequest.Item, session: SecureSession, key: SessionKey, isTimed: Bool
+        _ item: InvokeRequest.Item, peer: SessionPeer, session: SessionKey?, isTimed: Bool
     ) async -> InvokeResponse.Item {
         func answer(_ status: StatusCode) -> InvokeResponse.Item {
             InvokeResponse.Item(path: item.path, result: .failure(status), reference: item.reference)
@@ -329,12 +363,12 @@ extension MatterDevice {
             return answer(StatusCode(.unsupportedCluster))
         }
         guard let command = cluster.commands[path.command] else { return answer(StatusCode(.unsupportedCommand)) }
-        guard isAllowed(command.privilege, peer: session.peer, cluster: path.cluster, endpoint: path.endpoint) else {
+        guard isAllowed(command.privilege, peer: peer, cluster: path.cluster, endpoint: path.endpoint) else {
             return answer(StatusCode(.unsupportedAccess))
         }
         guard isTimed || !command.isTimed else { return answer(StatusCode(.needsTimedInteraction)) }
         let context = CommandContext(
-            device: self, endpoint: path.endpoint, fabric: fabric(of: session.peer), session: key)
+            device: self, endpoint: path.endpoint, fabric: fabric(of: peer), session: session)
         guard context.fabric != nil || !command.isFabricScoped else { return answer(StatusCode(.unsupportedAccess)) }
         do {
             let fields = try await command.perform(item.fields ?? .structure([]), context)
