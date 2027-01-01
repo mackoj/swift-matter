@@ -232,7 +232,7 @@ public actor MatterDevice {
             if let bytes = prepared.state { try restore(bytes) }
             applyStartUp()
             rebootCount &+= 1
-            try await start()
+            try await launch()
         } catch {
             await close()
             throw error
@@ -271,7 +271,7 @@ public actor MatterDevice {
 
     // MARK: Life
 
-    private func start() async throws {
+    private func launch() async throws {
         record(BasicInformation.StartUp(softwareVersion: configuration.softwareVersion))
         // Why it started is unknown.
         record(.fields([0: .uint(0)]), at: Self.bootReasonPath)

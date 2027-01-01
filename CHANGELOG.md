@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Breaking changes, collected once: [the migration guide](docs/migrating-to-0.6.md) goes through them in order.
+
 - `MatterTesting` is a new product: a network, a discovery and a storage in memory, to test an app without a device.
 - The async functions of `MatterNode` and `CommandContext` run where they are called from, such as the
   main actor. They used to leave it for no reason.
@@ -42,7 +44,7 @@
   `NodeUpdate.unreachable` says when the next attempt is.
 - Swift 6.2.3 or later.
 
-Fixed: a command or a write too large for a message stopped the program. It throws `MatterError.protocolViolation`.
+Fixed: a command or a write too large for a message stopped the program. It throws `NodeError.tooLarge`.
 
 ## 0.5.0 (2027-01-01)
 
