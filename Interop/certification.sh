@@ -19,10 +19,10 @@ echo "PICS_SDK_CI_ONLY=1" >$unattended
 declared=/tmp/declared.pics
 echo "BINFO.S.E02=1" >$declared
 # The same for the YAML tests, which declare everything unless told otherwise. The device has no OnOffTransitionTime,
-# OnTransitionTime, OffTransitionTime or DefaultMoveRate, and can turn on.
+# OnTransitionTime, OffTransitionTime or DefaultMoveRate, and can turn on. Its colors have no 16-bit hue and no loops.
 sdk=/interop/.build/sdk
 yaml_declared=/tmp/yaml.pics
-sed -E "s/^(LVL\.S\.A001[0234]|OO\.S\.F02)=1/\1=0/" \
+sed -E "s/^(LVL\.S\.A001[0234]|OO\.S\.F02|CC\.S\.(F0[12]|A400[02-6]|C4[0-4]\.Rsp))=1/\1=0/" \
     $sdk/src/app/tests/suites/certification/ci-pics-values >$yaml_declared
 
 # Runs a script on a device that it commissions first: run <test> [<option>…]
@@ -80,7 +80,7 @@ scripts=/root/python_testing/scripts/sdk
 run TC_AccessChecker
 run TC_ACE_1_2
 run TC_ACE_1_3
-run TC_ACE_1_4 --endpoint 1 --int-arg PIXIT.ACE.APPENDPOINT:1 --int-arg PIXIT.ACE.APPDEVTYPEID:0x0101 \
+run TC_ACE_1_4 --endpoint 1 --int-arg PIXIT.ACE.APPENDPOINT:1 --int-arg PIXIT.ACE.APPDEVTYPEID:0x010d \
     --string-arg PIXIT.ACE.APPCLUSTER:OnOff --string-arg PIXIT.ACE.APPATTRIBUTE:OnOff
 run TC_ACE_1_5
 run TC_ACE_1_6 --endpoint 1
@@ -184,9 +184,29 @@ run TC_SC_5_2
 
 # The clusters of the endpoints. Left out:
 #   TC_S_2_3, TC_LVL_9_1, TC_OO_2_7, TC_OO_2_8: scenes.
+#   TC_CC_6_5: someone who restarts the device, which ColorTests.swift does instead.
+#   TC_CC_10_1: scenes.
+#   Test_TC_CC_7_*, Test_TC_CC_9_*: a 16-bit hue and color loops, optional features.
+#   Test_TC_CC_*_Simulated: a controller.
 #   Test_TC_OO_2_4: someone who restarts the device, which LightTests.swift does instead.
 #   Test_TC_OO_2_6: a light that stays off at first, an optional feature.
 #   Test_TC_OO_3_2_Simulated: a controller.
+run TC_CC_2_1 --endpoint 1
+run TC_CC_2_2 --endpoint 1
+run_yaml Test_TC_CC_3_1
+run_yaml Test_TC_CC_3_2
+run_yaml Test_TC_CC_3_3
+run_yaml Test_TC_CC_4_1
+run_yaml Test_TC_CC_4_2
+run_yaml Test_TC_CC_4_3
+run_yaml Test_TC_CC_4_4
+run_yaml Test_TC_CC_5_1
+run_yaml Test_TC_CC_5_2
+run_yaml Test_TC_CC_5_3
+run_yaml Test_TC_CC_6_1
+run_yaml Test_TC_CC_6_2
+run_yaml Test_TC_CC_6_3
+run_yaml Test_TC_CC_8_1
 run TC_G_2_2 --endpoint 1
 run TC_GC_2_1 --endpoint 0
 run TC_I_2_4 --endpoint 1

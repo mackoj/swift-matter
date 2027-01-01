@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Lights with a color.
+
+- A controller has the commands and attributes of `ColorControl`: hue and saturation, x and y, and color temperature.
+- `DeviceEndpoint.colorTemperatureLight` and `colorLight` make lights that fade from a color to another, stop on the way,
+  and start with the white their owner chose. `MatterDevice.colors(endpoint:)` gives each color on the way, and
+  `setColor(_:endpoint:)` changes it.
+- The white follows the brightness, like that of a light bulb, if a client asks for it in `LevelControl.options`.
+
+Fixed, in a device: a slow change of brightness ended up to one level's time late.
+
 ## 0.4.1 (2027-01-01)
 
 - Controllers and devices resume sessions: two nodes that know each other reconnect without exchanging certificates and

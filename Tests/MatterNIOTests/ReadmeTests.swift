@@ -39,6 +39,10 @@ private func commandAGroup(
 
 private struct Lamp {
     var isOn = false
+
+    func show(hue: UInt8, saturation: UInt8) {}
+    func show(x: UInt16, y: UInt16) {}
+    func show(mireds: UInt16) {}
 }
 
 private func beADevice(storage: any MatterStorage) async throws {
@@ -59,6 +63,18 @@ private func beADevice(storage: any MatterStorage) async throws {
     for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) {
         lamp.isOn = isOn
     }
+}
+
+private func beAColorLight(device: MatterDevice, lamp: Lamp) async throws {
+    for await color in await device.colors(endpoint: 1) {
+        switch color {
+        case .hue(let hue, let saturation): lamp.show(hue: hue, saturation: saturation)
+        case .xy(let x, let y): lamp.show(x: x, y: y)
+        case .temperature(let mireds): lamp.show(mireds: mireds)
+        }
+    }
+
+    try await device.setColor(.temperature(mireds: 370), endpoint: 1)
 }
 
 private enum Fan {

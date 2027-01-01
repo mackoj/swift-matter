@@ -146,8 +146,10 @@ public actor MatterDevice {
     let startTime = ContinuousClock.now
     var eventLog = EventLog()
     private var observers: [Int: (path: AttributePath, continuation: AsyncStream<TLVValue>.Continuation)] = [:]
-    private var nextObserver = 0
-    var fades: [EndpointID: Fade] = [:]
+    var colorObservers: [Int: ColorObserver] = [:]
+    var nextObserver = 0
+    /// Keyed by the paths of the remaining times.
+    var fades: [AttributePath: Fade] = [:]
     /// They count the time a light stays on, or may not be turned on again.
     var lightTimers: [EndpointID: Task<Void, Never>] = [:]
     private var identifying: [EndpointID: Task<Void, Never>] = [:]
@@ -228,6 +230,8 @@ public actor MatterDevice {
         stopLights()
         for observer in observers.values { observer.continuation.finish() }
         observers = [:]
+        for observer in colorObservers.values { observer.continuation.finish() }
+        colorObservers = [:]
         try? await discovery.advertise([], port: port)
         await layer.stop()
         _ = await saving?.result
@@ -258,6 +262,7 @@ public actor MatterDevice {
                 }
             }
         }
+        announceColors()
         eventLog.forgetEverything()
         await layer.closeSessions { _ in true }
         try await save()
@@ -285,8 +290,10 @@ public actor MatterDevice {
         if path.cluster == OnOff.id, path.attribute == OnOff.onOff.id, let isOn = value as? Bool {
             switchLight(isOn, endpoint: endpoint)
         } else {
-            if path.cluster == LevelControl.id, path.attribute == LevelControl.currentLevel.id { stopFade(endpoint) }
+            stopFade(of: path)
             setValue(value.tlv, at: path)
+            if path == AttributePath(LevelControl.currentLevel, endpoint: endpoint) { followLevel(endpoint) }
+            announceColors()
         }
         if server(at: path)?.isPersistent == true { try await save() }
     }

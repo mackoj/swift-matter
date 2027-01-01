@@ -36,8 +36,12 @@ check "command" "status=0x0|Status=0x0" onoff on 1 1
 check "read" "OnOff: TRUE" onoff read on-off 1 1
 check "level" "Status=0x0" levelcontrol move-to-level-with-on-off 77 0 0 0 1 1
 check "read level" "CurrentLevel: 77" levelcontrol read current-level 1 1
+check "color" "Status=0x0" colorcontrol move-to-hue-and-saturation 85 254 0 0 0 1 1
+check "read hue" "CurrentHue: 85" colorcontrol read current-hue 1 1
+check "white" "Status=0x0" colorcontrol move-to-color-temperature 370 0 0 0 1 1
+check "read white" "ColorTemperatureMireds: 370" colorcontrol read color-temperature-mireds 1 1
 check "sensor" "MeasuredValue: 20" temperaturemeasurement read measured-value 1 2
-check "descriptor" "PartsList: 3 entries" descriptor read parts-list 1 0
+check "descriptor" "PartsList: 4 entries" descriptor read parts-list 1 0
 check "wildcard" "ClusterRevision" any read-by-id 0xFFFFFFFF 0xFFFFFFFF 1 0xFFFF
 check "write" "status=0x0|Status=0x0|SUCCESS|Success" basicinformation write node-label Swift 1 0
 check "read back" "NodeLabel: Swift" basicinformation read node-label 1 0

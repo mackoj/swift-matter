@@ -214,6 +214,46 @@ extension DeviceEndpoint {
             clusters: [.identify(type: 2), .groups(), .onOff(isOn: isOn), .levelControl(level: level)])
     }
 
+    /// A white light with a brightness, warm or cold.
+    ///
+    /// - Parameters:
+    ///   - id: the endpoint's number.
+    ///   - isOn: whether it is on.
+    ///   - level: its brightness, from 1 to 254.
+    ///   - mireds: its white, a million divided by kelvins.
+    ///   - range: the whites it can make, from cold to warm.
+    public static func colorTemperatureLight(
+        id: EndpointID, isOn: Bool = false, level: UInt8 = 254, mireds: UInt16 = 250,
+        range: ClosedRange<UInt16> = 153...500
+    ) -> DeviceEndpoint {
+        DeviceEndpoint(
+            id: id, deviceTypes: [.init(id: 0x010c, revision: 4)],
+            clusters: [
+                .identify(type: 2), .groups(), .onOff(isOn: isOn), .levelControl(level: level),
+                .colorTemperatureControl(mireds: mireds, range: range),
+            ])
+    }
+
+    /// A light with a brightness and a color.
+    ///
+    /// - Parameters:
+    ///   - id: the endpoint's number.
+    ///   - isOn: whether it is on.
+    ///   - level: its brightness, from 1 to 254.
+    ///   - color: its color.
+    ///   - range: the whites it can make, from cold to warm, in mireds: a million divided by kelvins.
+    public static func colorLight(
+        id: EndpointID, isOn: Bool = false, level: UInt8 = 254, color: LightColor = .temperature(mireds: 250),
+        range: ClosedRange<UInt16> = 153...500
+    ) -> DeviceEndpoint {
+        DeviceEndpoint(
+            id: id, deviceTypes: [.init(id: 0x010d, revision: 4)],
+            clusters: [
+                .identify(type: 2), .groups(), .onOff(isOn: isOn), .levelControl(level: level),
+                .colorControl(color, range: range),
+            ])
+    }
+
     /// A socket that turns on and off.
     public static func plug(id: EndpointID, isOn: Bool = false) -> DeviceEndpoint {
         DeviceEndpoint(
@@ -415,9 +455,181 @@ extension ClusterServer {
         }
         return cluster
     }
+
+    /// The warmth of a white light.
+    ///
+    /// The device fades by itself: ``MatterDevice/colors(endpoint:)`` gives each white on the way.
+    ///
+    /// - Parameters:
+    ///   - mireds: a million divided by kelvins.
+    ///   - range: the whites the light can make, from cold to warm.
+    public static func colorTemperatureControl(mireds: UInt16, range: ClosedRange<UInt16>) -> ClusterServer {
+        colorControl(.temperature(mireds: mireds), range: range, features: 0x10)
+    }
+
+    /// A color, which controllers choose by hue and saturation, by x and y, or by the warmth of a white.
+    ///
+    /// The device fades by itself: ``MatterDevice/colors(endpoint:)`` gives each color on the way.
+    ///
+    /// - Parameters:
+    ///   - color: the color until a client or the app changes it.
+    ///   - range: the whites the light can make, from cold to warm, in mireds.
+    public static func colorControl(_ color: LightColor, range: ClosedRange<UInt16>) -> ClusterServer {
+        colorControl(color, range: range, features: 0x19)
+    }
+
+    private static func colorControl(
+        _ color: LightColor, range: ClosedRange<UInt16>, features: UInt16
+    ) -> ClusterServer {
+        precondition(range.lowerBound > 0 && range.upperBound <= 0xfeff, "mireds go from 1 to 0xfeff")
+        var cluster = ClusterServer(id: ColorControl.id, revision: 7, features: UInt32(features))
+        cluster.add(ColorControl.remainingTime, 0)
+        let isWhiteOnly = features == 0x10
+        // A light that had colors before an update, and has whites only, must not stay in their mode.
+        cluster.add(ColorControl.colorMode, color.mode, isPersistent: !isWhiteOnly)
+        cluster.add(ColorControl.enhancedColorMode, color.mode, isPersistent: !isWhiteOnly)
+        cluster.add(ColorControl.options, 0, write: .operate, accepts: { $0 < 2 })
+        cluster.add(ColorControl.numberOfPrimaries, 0)
+        cluster.add(ColorControl.colorCapabilities, features)
+        cluster.add(ColorControl.colorTempPhysicalMinMireds, range.lowerBound)
+        cluster.add(ColorControl.colorTempPhysicalMaxMireds, range.upperBound)
+        cluster.add(ColorControl.coupleColorTempToLevelMinMireds, range.lowerBound)
+        cluster.add(
+            ColorControl.startUpColorTemperatureMireds, nil, write: .manage, isPersistent: true,
+            accepts: { $0.map { (1...0xfeff).contains($0) } ?? true })
+        if case .temperature(let mireds) = color.converted(to: .temperature) {
+            cluster.add(
+                ColorControl.colorTemperatureMireds, min(max(mireds, range.lowerBound), range.upperBound),
+                isPersistent: true)
+        }
+
+        /// - Parameter index: where the command's change of options is.
+        func on<Command: ClusterCommand>(
+            _: Command.Type, options index: UInt8, _ movement: @escaping @Sendable (Command) throws -> ColorMovement
+        ) {
+            cluster.on(Command.id, privilege: .operate) { fields, context in
+                let command: Command
+                let options: OptionsChange
+                do {
+                    command = try Command(tlv: fields)
+                    options = try OptionsChange(fields, from: index)
+                } catch { throw InteractionStatus.invalidCommand }
+                await context.device.moveColor(try movement(command), options: options, endpoint: context.endpoint)
+                try await context.device.save()
+                return nil
+            }
+        }
+        on(ColorControl.StopMoveStep.self, options: 0) { _ in .stop(nil) }
+        on(ColorControl.MoveToColorTemperature.self, options: 2) { command in
+            try require(command.mireds <= 0xfeff)
+            return .change(
+                .temperature, [.temperature(.to(Int(command.mireds), try .transition(command.transitionTime)))])
+        }
+        on(ColorControl.MoveColorTemperature.self, options: 4) { command in
+            let limits = try limits(command.minimum, command.maximum, isUp: command.movement == .up)
+            guard let rate = try rate(command.movement, command.rate) else { return .stop(.temperature) }
+            return .change(.temperature, [.temperature(.at(rate), in: limits)])
+        }
+        on(ColorControl.StepColorTemperature.self, options: 5) { command in
+            let limits = try limits(command.minimum, command.maximum, isUp: command.direction == .up)
+            let step = try step(command.direction, command.size)
+            return .change(
+                .temperature, [.temperature(.by(step, try .transition(command.transitionTime)), in: limits)])
+        }
+        guard !isWhiteOnly else { return cluster }
+
+        if case .hue(let hue, let saturation) = color.converted(to: .hueAndSaturation) {
+            cluster.add(ColorControl.currentHue, min(hue, 254), isPersistent: true)
+            cluster.add(ColorControl.currentSaturation, min(saturation, 254), isPersistent: true)
+        }
+        if case .xy(let x, let y) = color.converted(to: .xy) {
+            cluster.add(ColorControl.currentX, min(x, 0xfeff), isPersistent: true)
+            cluster.add(ColorControl.currentY, min(y, 0xfeff), isPersistent: true)
+        }
+        on(ColorControl.MoveToHue.self, options: 3) { command in
+            try require(command.hue <= 254)
+            let duration = try Duration.transition(command.transitionTime)
+            return .change(.hueAndSaturation, [.hue(.toHue(Int(command.hue), command.direction, duration))])
+        }
+        on(ColorControl.MoveHue.self, options: 2) { command in
+            guard let rate = try rate(command.movement, command.rate) else { return .stop(.hueAndSaturation) }
+            return .change(.hueAndSaturation, [.hue(.at(rate))])
+        }
+        on(ColorControl.StepHue.self, options: 3) { command in
+            let step = try step(command.direction, command.size)
+            return .change(.hueAndSaturation, [.hue(.by(step, .tenths(UInt16(command.transitionTime))))])
+        }
+        on(ColorControl.MoveToSaturation.self, options: 2) { command in
+            try require(command.saturation <= 254)
+            let duration = try Duration.transition(command.transitionTime)
+            return .change(.hueAndSaturation, [.saturation(.to(Int(command.saturation), duration))])
+        }
+        on(ColorControl.MoveSaturation.self, options: 2) { command in
+            guard let rate = try rate(command.movement, command.rate) else { return .stop(.hueAndSaturation) }
+            return .change(.hueAndSaturation, [.saturation(.at(rate))])
+        }
+        on(ColorControl.StepSaturation.self, options: 3) { command in
+            let step = try step(command.direction, command.size)
+            return .change(.hueAndSaturation, [.saturation(.by(step, .tenths(UInt16(command.transitionTime))))])
+        }
+        on(ColorControl.MoveToHueAndSaturation.self, options: 3) { command in
+            try require(command.hue <= 254 && command.saturation <= 254)
+            let duration = try Duration.transition(command.transitionTime)
+            return .change(
+                .hueAndSaturation,
+                [
+                    .hue(.toHue(Int(command.hue), .shortest, duration)),
+                    .saturation(.to(Int(command.saturation), duration)),
+                ])
+        }
+        on(ColorControl.MoveToColor.self, options: 3) { command in
+            try require(command.x <= 0xfeff && command.y <= 0xfeff)
+            let duration = try Duration.transition(command.transitionTime)
+            return .change(.xy, [.x(.to(Int(command.x), duration)), .y(.to(Int(command.y), duration))])
+        }
+        on(ColorControl.MoveColor.self, options: 2) { command in
+            guard command.rateX != 0 || command.rateY != 0 else { return .stop(nil) }
+            return .change(.xy, [.x(.at(Int(command.rateX))), .y(.at(Int(command.rateY)))])
+        }
+        on(ColorControl.StepColor.self, options: 3) { command in
+            guard command.x != 0 || command.y != 0 else { throw InteractionStatus.invalidCommand }
+            let duration = try Duration.transition(command.transitionTime)
+            return .change(.xy, [.x(.by(Int(command.x), duration)), .y(.by(Int(command.y), duration))])
+        }
+        return cluster
+    }
+}
+
+// What the color commands have in common.
+
+private func require(_ condition: Bool) throws {
+    guard condition else { throw InteractionStatus.constraintError }
+}
+
+/// Returns `nil` to stop.
+private func rate(_ movement: ColorControl.Movement, _ rate: some UnsignedInteger) throws -> Int? {
+    guard movement != .stop else { return nil }
+    guard rate > 0 else { throw InteractionStatus.invalidCommand }
+    return movement == .up ? Int(rate) : -Int(rate)
+}
+
+private func step(_ direction: ColorControl.Direction, _ size: some UnsignedInteger) throws -> Int {
+    guard size > 0 else { throw InteractionStatus.invalidCommand }
+    return direction == .up ? Int(size) : -Int(size)
+}
+
+/// Only the limit ahead counts, and 0 stands for none.
+private func limits(_ minimum: UInt16, _ maximum: UInt16, isUp: Bool) throws -> ClosedRange<Int> {
+    try require(minimum <= 0xfeff && maximum <= 0xfeff && (minimum == 0 || maximum == 0 || minimum <= maximum))
+    return isUp ? 0...(maximum == 0 ? 0xfeff : Int(maximum)) : Int(minimum)...0xfeff
 }
 
 extension Duration {
+    fileprivate static func transition(_ tenths: UInt16) throws -> Duration {
+        try require(tenths < 0xffff)
+        return .tenths(tenths)
+    }
+
     /// `nil` is as fast as possible.
     fileprivate static func tenths(_ count: UInt16?) -> Duration { .milliseconds(100 * Int(count ?? 0)) }
 }
