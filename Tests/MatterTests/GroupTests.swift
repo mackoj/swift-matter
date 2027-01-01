@@ -17,7 +17,7 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
     return false
 }
 
-@Suite(.timeLimit(.minutes(1))) struct GroupTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) struct GroupTests {
     private static func keySet(
         _ id: UInt16, policy: UInt64 = 0, _ keys: (key: [UInt8]?, start: UInt64?)...
     ) -> TLVValue {

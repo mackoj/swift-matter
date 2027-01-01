@@ -12,7 +12,7 @@ extension MatterDevice {
 
 /// What the SDK's certification scripts (`src/python_testing/TC_*.py`) found wrong. `Interop/run.sh certification` runs
 /// the scripts themselves.
-@Suite(.timeLimit(.minutes(1))) struct ConformanceTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) struct ConformanceTests {
     private static let general: ClusterID = 0x0030
     private static let credentials: ClusterID = 0x003e
     private static let accessControlList = Attribute<[TLVValue]>(0x001f, 0x0000)

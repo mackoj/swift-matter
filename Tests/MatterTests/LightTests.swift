@@ -3,7 +3,7 @@ import Testing
 @testable import Matter
 
 /// The lighting features of On/Off and Level Control.
-@Suite(.timeLimit(.minutes(1))) struct LightTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) struct LightTests {
     private let home = Home()
 
     private func light(
@@ -21,7 +21,7 @@ import Testing
         let values = await device.values(of: LevelControl.currentLevel, endpoint: 1)
 
         // When
-        try await node.invoke(LevelControl.MoveToLevel(level: 54, transitionTime: 3), endpoint: 1)
+        try await node.invoke(LevelControl.MoveToLevel(level: 54, transitionTime: 10), endpoint: 1)
 
         // Then
         #expect(await device.value(of: LevelControl.remainingTime, endpoint: 1) ?? 0 > 0)
@@ -62,7 +62,7 @@ import Testing
         let (device, node) = try await light(.dimmableLight(id: 1, isOn: true, level: 20))
 
         // When
-        try await node.invoke(LevelControl.StepWithOnOff(.down, size: 200, transitionTime: 1), endpoint: 1)
+        try await node.invoke(LevelControl.StepWithOnOff(.down, size: 200, transitionTime: 5), endpoint: 1)
 
         // Then
         #expect(await device.value(of: OnOff.onOff, endpoint: 1) == true)

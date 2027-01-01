@@ -52,7 +52,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
     } catch MatterError.status(let status, _) { return status } catch { return nil }
 }
 
-@Suite(.timeLimit(.minutes(2))) struct EndToEndTests {
+@Suite(.serialized, .timeLimit(.minutes(2))) struct EndToEndTests {
     @Test func aCommissionedDeviceAnswers() async throws {
         // Given
         let home = Home()
