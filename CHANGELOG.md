@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2027-01-01)
 
-Breaking changes, collected once: [the migration guide](docs/migrating-to-0.6.md) goes through them in order.
+An API that is hard to misuse. Breaking changes, collected once: [the migration guide](docs/migrating-to-0.6.md) goes through them in order.
 
 - `MatterTesting` is a new product: a network, a discovery and a storage in memory, to test an app without a device.
 - The async functions of `MatterNode` and `CommandContext` run where they are called from, such as the
@@ -43,6 +43,7 @@ Breaking changes, collected once: [the migration guide](docs/migrating-to-0.6.md
 - `MatterNode.presence()` tells when a node is lost and when it is back, and `reconnect()` tries at once. **Breaking:**
   `NodeUpdate.unreachable` says when the next attempt is.
 - Swift 6.2.3 or later.
+- The README now asks for `.upToNextMinor(from:)`: until 1.0, a minor version can break your code, and `from:` accepts it.
 
 Fixed: a command or a write too large for a message stopped the program. It throws `NodeError.tooLarge`.
 

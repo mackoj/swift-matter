@@ -3,6 +3,9 @@
 Version 0.6 collects the breaking changes that make the library harder to misuse. Take them in this order: each step leaves
 fewer errors from the compiler. You need Swift 6.2.3 or later.
 
+Ask for `.upToNextMinor(from: "0.6.0")` in `Package.swift`. The README of 0.5 said `from: "0.5.0"`, which takes any
+version below 1.0, this one included: to stay on 0.5 for now, write `.upToNextMinor(from: "0.5.0")`.
+
 What is stored doesn't change: a `FabricAuthority`, a device's storage and your `NodeID`s are read as before.
 
 ## 1. Creating starts
