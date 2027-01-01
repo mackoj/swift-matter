@@ -265,9 +265,15 @@ extension DeviceEndpoint {
 }
 
 extension ClusterServer {
+    /// On and off, with the lighting feature: a client can have the light turn off by itself, and choose what it does
+    /// after a power cut.
     public static func onOff(isOn: Bool) -> ClusterServer {
-        var cluster = ClusterServer(id: OnOff.id, revision: 6)
+        var cluster = ClusterServer(id: OnOff.id, revision: 6, features: 0x01)
         cluster.add(OnOff.onOff, isOn, isPersistent: true)
+        cluster.add(OnOff.globalSceneControl, true)
+        cluster.add(OnOff.onTime, 0, write: .operate)
+        cluster.add(OnOff.offWaitTime, 0, write: .operate)
+        cluster.add(OnOff.startUpOnOff, nil, write: .manage, isPersistent: true, accepts: { $0 ?? 0 <= 2 })
         cluster.on(OnOff.Off.self) { _, context in
             try await context.set(OnOff.onOff, to: false)
             return NoFields()
@@ -278,6 +284,27 @@ extension ClusterServer {
         }
         cluster.on(OnOff.Toggle.self) { _, context in
             try await context.device.toggle(OnOff.onOff, endpoint: context.endpoint)
+            return NoFields()
+        }
+        cluster.on(OnOff.OffWithEffect.self) { _, context in
+            // The effect is up to the device, and this one has none.
+            try await context.set(OnOff.onOff, to: false)
+            try await context.set(OnOff.globalSceneControl, to: false)
+            return NoFields()
+        }
+        cluster.on(OnOff.OnWithRecallGlobalScene.self) { _, context in
+            // Without scenes, there is nothing to recall but the light itself.
+            if await context.value(of: OnOff.globalSceneControl) == false {
+                try await context.set(OnOff.onOff, to: true)
+            }
+            return NoFields()
+        }
+        cluster.on(OnOff.OnWithTimedOff.self) { command, context in
+            guard command.onTime < 0xffff, command.offWaitTime < 0xffff else {
+                throw InteractionStatus.constraintError
+            }
+            await context.device.turnOn(command, endpoint: context.endpoint)
+            try await context.device.save()
             return NoFields()
         }
         return cluster
@@ -328,44 +355,69 @@ extension ClusterServer {
         return cluster
     }
 
-    /// Changes happen at once: transition times are accepted and ignored.
+    /// A brightness from 1 to 254, with the lighting feature.
+    ///
+    /// The device fades by itself: ``MatterDevice/values(of:endpoint:)`` gives each level on the way, up to 50 a second.
     public static func levelControl(level: UInt8) -> ClusterServer {
-        var cluster = ClusterServer(id: LevelControl.id, revision: 6, features: 0x01)
+        var cluster = ClusterServer(id: LevelControl.id, revision: 6, features: 0x03)
         cluster.add(LevelControl.currentLevel, level, isPersistent: true)
+        cluster.add(LevelControl.remainingTime, 0)
         cluster.add(LevelControl.minLevel, 1)
         cluster.add(LevelControl.maxLevel, 254)
         cluster.add(LevelControl.options, 0, write: .operate, accepts: { $0 < 4 })
         cluster.add(LevelControl.onLevel, nil, write: .operate, accepts: { $0.map { (1...254).contains($0) } ?? true })
+        cluster.add(
+            LevelControl.startUpCurrentLevel, nil, write: .manage, isPersistent: true, accepts: { $0 ?? 0 <= 254 })
 
-        /// `target` computes the new level from the command's fields and the current level.
-        func movement(_ id: CommandID, _ target: @escaping @Sendable (TLVValue, Int) throws -> Int) {
-            for changesOnOff in [false, true] {
-                // Each command has a twin, four numbers further, that also turns the light on or off.
-                cluster.on(CommandID(rawValue: id.rawValue + (changesOnOff ? 4 : 0)), privilege: .operate) {
-                    fields, context in
-                    let current = await context.value(of: LevelControl.currentLevel) ?? nil
-                    let options = await context.value(of: LevelControl.options) ?? 0
-                    let isOn = await context.value(of: OnOff.onOff) ?? true
-                    let level = min(max(try target(fields, Int(current ?? 1)), 1), 254)
-                    guard isOn || changesOnOff || options & 1 != 0 else { return nil }
-                    try await context.set(LevelControl.currentLevel, to: UInt8(level))
-                    if changesOnOff { try await context.set(OnOff.onOff, to: level > 1) }
+        // Each command has a twin, four numbers further, that also turns the light on or off.
+        for changesOnOff in [false, true] {
+            func on(
+                _ id: CommandID, _ perform: @escaping @Sendable (TLVValue, CommandContext) async throws -> Void
+            ) {
+                let id = CommandID(rawValue: id.rawValue + (changesOnOff ? 4 : 0))
+                cluster.on(id, privilege: .operate) { fields, context in
+                    do { try await perform(fields, context) } catch is TLVError {
+                        throw InteractionStatus.invalidCommand
+                    }
+                    try await context.device.save()
                     return nil
                 }
             }
+            on(0x00) { fields, context in
+                let command = try LevelControl.MoveToLevel(tlv: fields)
+                guard command.level <= 254 else { throw InteractionStatus.constraintError }
+                await context.device.moveLevel(
+                    .init(
+                        target: .level(command.level), duration: .tenths(command.transitionTime),
+                        changesOnOff: changesOnOff, options: try .init(fields, from: 2)), endpoint: context.endpoint)
+            }
+            on(0x01) { fields, context in
+                let command = try LevelControl.Move(tlv: fields)
+                guard command.rate != 0 else { throw InteractionStatus.invalidCommand }
+                await context.device.moveLevel(
+                    .init(
+                        target: .step(command.direction == .up ? 255 : -255), rate: command.rate,
+                        changesOnOff: changesOnOff, options: try .init(fields, from: 2)), endpoint: context.endpoint)
+            }
+            on(0x02) { fields, context in
+                let command = try LevelControl.Step(tlv: fields)
+                guard command.size > 0 else { throw InteractionStatus.invalidCommand }
+                await context.device.moveLevel(
+                    .init(
+                        target: .step(command.direction == .up ? Int(command.size) : -Int(command.size)),
+                        duration: .tenths(command.transitionTime), changesOnOff: changesOnOff,
+                        options: try .init(fields, from: 3)), endpoint: context.endpoint)
+            }
+            on(0x03) { fields, context in
+                await context.device.stopLevel(
+                    try .init(fields, from: 0), changesOnOff: changesOnOff, endpoint: context.endpoint)
+            }
         }
-        @Sendable func isUp(_ fields: TLVValue) throws -> Bool { try fields.field(0).unsigned(UInt8.self) == 0 }
-        movement(0x00) { fields, _ in
-            let level = try fields.field(0).unsigned(UInt8.self)
-            guard level <= 254 else { throw InteractionStatus.constraintError }
-            return Int(level)
-        }
-        movement(0x01) { fields, _ in try isUp(fields) ? 254 : 1 }
-        movement(0x02) { fields, current in
-            let size = Int(try fields.field(1).unsigned(UInt8.self))
-            return try isUp(fields) ? current + size : current - size
-        }
-        for stop in [0x03, 0x07] as [CommandID] { cluster.on(stop, privilege: .operate) { _, _ in nil } }
         return cluster
     }
+}
+
+extension Duration {
+    /// `nil` is as fast as possible.
+    fileprivate static func tenths(_ count: UInt16?) -> Duration { .milliseconds(100 * Int(count ?? 0)) }
 }

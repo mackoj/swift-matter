@@ -93,6 +93,9 @@ for await isOn in await device.values(of: OnOff.onOff, endpoint: 1) {
 
 `storage` is yours: two functions, `load` and `save`, that keep some bytes across restarts. They hold private keys.
 
+A dimmable light fades by itself: `values(of: LevelControl.currentLevel, endpoint: 1)` gives the levels on the way, up to 50
+a second. Lights also turn off after a while when asked, and start after a power cut as their owner chose.
+
 Lights and plugs can be put in groups. Messages to groups come to port 5540, over IPv6: a device on another port does not
 hear them.
 
@@ -153,7 +156,7 @@ A device remembers its last 64 events, the most important ones longest. They are
 | Session resumption | No: a full handshake each time, which the specification allows. |
 | Battery devices that sleep for long (ICD) | No. |
 | Certificate dates | Checked against each other, not against today: the library reads no clock. |
-| Transitions of dimmable lights | Applied at once. |
+| Lights | No colour, no effects, and no fade when they are only turned on or off. |
 | iOS, tvOS, visionOS | `MulticastDiscovery` and groups need the `com.apple.developer.networking.multicast` entitlement, which Apple grants on request. |
 
 ## Packages
@@ -184,8 +187,8 @@ encodings against the vectors of the specification and the SDK.
 containers: `chip-tool` commissions and uses our device, and our controller commissions and uses `chip-lighting-app`, and
 commands `chip-all-clusters-minimal-app` in a group. Apple Home, Google Home, Home Assistant and store-bought devices have not been tried yet.
 
-`Interop/run.sh certification` runs the SDK's certification scripts, `TC_*.py`, against our device. It takes a quarter of
-an hour; name some scripts to run only those. [`Interop/certification.sh`](Interop/certification.sh) lists them, and says
+`Interop/run.sh certification` runs the SDK's certification tests, `TC_*.py` and some `Test_TC_*.yaml`, against our device.
+It takes half an hour; name some tests to run only those. [`Interop/certification.sh`](Interop/certification.sh) lists them, and says
 why the others are left out: most need a feature of the table above. This is not a certification, which only the CSA gives.
 
 ## License

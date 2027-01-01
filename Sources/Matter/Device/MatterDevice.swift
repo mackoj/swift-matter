@@ -147,6 +147,9 @@ public actor MatterDevice {
     var eventLog = EventLog()
     private var observers: [Int: (path: AttributePath, continuation: AsyncStream<TLVValue>.Continuation)] = [:]
     private var nextObserver = 0
+    var fades: [EndpointID: Fade] = [:]
+    /// They count the time a light stays on, or may not be turned on again.
+    var lightTimers: [EndpointID: Task<Void, Never>] = [:]
     private var identifying: [EndpointID: Task<Void, Never>] = [:]
     private var saving: Task<Void, any Error>?
     private var isStarted = false
@@ -185,6 +188,7 @@ public actor MatterDevice {
             }
         }
         if let bytes = try await storage.load() { try restore(bytes) }
+        applyStartUp()
         rebootCount &+= 1
     }
 
@@ -221,6 +225,7 @@ public actor MatterDevice {
         for id in subscriptions.keys { subscriptions[id]?.timer?.cancel() }
         subscriptions = [:]
         for task in identifying.values { task.cancel() }
+        stopLights()
         for observer in observers.values { observer.continuation.finish() }
         observers = [:]
         try? await discovery.advertise([], port: port)
@@ -243,6 +248,7 @@ public actor MatterDevice {
         failSafe?.timer?.cancel()
         failSafe = nil
         for fabric in fabrics { try await removeFabric(fabric.index, keeping: nil) }
+        stopLights()
         for endpoint in endpoints.values {
             for cluster in endpoint.clusters {
                 for (id, attribute) in cluster.attributes where attribute.isPersistent {
@@ -271,10 +277,17 @@ public actor MatterDevice {
     }
 
     /// Changes an attribute, and tells the subscribers. Throws when the endpoint does not have it.
+    ///
+    /// A light turned on or off this way, as with a button, does what it does for a command.
     public func set<Value>(_ attribute: Attribute<Value>, to value: Value, endpoint: EndpointID) async throws {
         let path = AttributePath(attribute, endpoint: endpoint)
         guard values[path] != nil else { throw InteractionStatus.unsupportedAttribute }
-        setValue(value.tlv, at: path)
+        if path.cluster == OnOff.id, path.attribute == OnOff.onOff.id, let isOn = value as? Bool {
+            switchLight(isOn, endpoint: endpoint)
+        } else {
+            if path.cluster == LevelControl.id, path.attribute == LevelControl.currentLevel.id { stopFade(endpoint) }
+            setValue(value.tlv, at: path)
+        }
         if server(at: path)?.isPersistent == true { try await save() }
     }
 

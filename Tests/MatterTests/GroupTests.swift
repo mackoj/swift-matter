@@ -9,7 +9,7 @@ private let groupTable = Attribute<[TLVValue]>(keyManagement, 0x0001)
 private let accessControlList = Attribute<[TLVValue]>(0x001f, 0x0000)
 
 /// Waits for a state that a message without an answer brings.
-private func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
+func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
     for _ in 0..<200 {
         if try await condition() { return true }
         try await Task.sleep(for: .milliseconds(10))

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Runs the SDK's certification scripts, src/python_testing/TC_*.py, against interop-device. Each has a device fresh from
-# the factory. Runs in the SDK's container.
+# Runs the SDK's certification tests against interop-device: the scripts src/python_testing/TC_*.py, and Test_TC_*.yaml,
+# which chip-tool plays. Each has a device fresh from the factory. Runs in the SDK's container.
 #
 # Usage: certification.sh [<test>…]    LOGS=<directory> keeps the logs.
 set -uo pipefail
@@ -18,12 +18,35 @@ echo "PICS_SDK_CI_ONLY=1" >$unattended
 # Declares what is optional: the Leave event.
 declared=/tmp/declared.pics
 echo "BINFO.S.E02=1" >$declared
+# The same for the YAML tests, which declare everything unless told otherwise. The device has no OnOffTransitionTime,
+# OnTransitionTime, OffTransitionTime or DefaultMoveRate, and can turn on.
+sdk=/interop/.build/sdk
+yaml_declared=/tmp/yaml.pics
+sed -E "s/^(LVL\.S\.A001[0234]|OO\.S\.F02)=1/\1=0/" \
+    $sdk/src/app/tests/suites/certification/ci-pics-values >$yaml_declared
 
 # Runs a script on a device that it commissions first: run <test> [<option>…]
 run() { run_uncommissioned "$1" "${commissioning[@]}" "${@:2}"; }
 
 # Runs a script on a new device: run_uncommissioned <test> [<option>…]
 run_uncommissioned() {
+    local test="$1"
+    attempt "$test" timeout 600 python3 "$scripts/$test.py" --paa-trust-store-path /interop/certificates \
+        --storage-path controller.json --logs-path logs "${@:2}"
+}
+
+# Plays a YAML test on the light of endpoint 1: run_yaml <test>
+run_yaml() { attempt "$1" play "$1"; }
+
+play() {
+    export TMPDIR="$PWD"
+    /root/chip-tool pairing code 0x12344321 34970112332 &&
+        cd $sdk && timeout 600 python3 -B scripts/tests/chipyaml/chiptool.py tests "$1" \
+        --server_path /root/chip-tool --PICS $yaml_declared
+}
+
+# Runs a command in a directory of its own, beside a new device: attempt <test> <command>…
+attempt() {
     local test="$1" log work device start result
     [[ ${#wanted[@]} -eq 0 || " ${wanted[*]} " == *" $test "* ]] || return 0
     count=$((count + 1))
@@ -33,8 +56,7 @@ run_uncommissioned() {
     stdbuf -oL /interop/.build/linux/bin/interop-device "$work/state" >"$log.device.log" 2>&1 &
     device=$!
     until grep -qs ready "$log.device.log" || ! kill -0 $device 2>/dev/null; do sleep 0.1; done
-    if timeout 600 python3 "$test.py" --paa-trust-store-path /interop/certificates \
-        --storage-path "$work/controller.json" --logs-path "$work/logs" "${@:2}" >"$log.log" 2>&1; then
+    if (cd "$work" && "${@:2}") >"$log.log" 2>&1; then
         result=PASS
     else
         result=FAIL
@@ -45,10 +67,11 @@ run_uncommissioned() {
     echo "$result $test ($((SECONDS - start)) s)"
     [ $result = PASS ] && return
     failed+=("$test")
-    sed 's/\x1b\[[0-9;]*m//g' "$log.log" | grep -A 12 'failed for the following reason' | head -n 20
+    sed 's/\x1b\[[0-9;]*m//g' "$log.log" | grep -A 12 -E 'failed for the following reason|Error at step|Test Failure' |
+        head -n 20
 }
 
-cd /root/python_testing/scripts/sdk || exit 1
+scripts=/root/python_testing/scripts/sdk
 
 # TESTS
 
@@ -118,7 +141,7 @@ run TC_SC_4_1
 run TC_SC_4_3
 
 # The data model. Left out:
-#   TC_DeviceConformance's test_TC_IDM_10_5: the lights have no scenes, and not every lighting feature.
+#   TC_DeviceConformance's test_TC_IDM_10_5: the lights have no scenes.
 #   TC_TestAttrAvail: tests the test framework.
 run TC_DeviceBasicComposition --tests test_TC_DESC_2_1 test_TC_DESC_2_2 test_TC_DT_1_1 test_TC_IDM_11_1 \
     test_TC_IDM_12_1 test_TC_IDM_10_1 test_TC_PS_3_1 test_TC_SM_1_1 test_TC_SM_1_2
@@ -160,12 +183,25 @@ run TC_SC_5_1
 run TC_SC_5_2
 
 # The clusters of the endpoints. Left out:
-#   TC_S_2_3: scenes.
-#   TC_LVL_9_1, TC_OO_2_7, TC_OO_2_8: the lighting features.
+#   TC_S_2_3, TC_LVL_9_1, TC_OO_2_7, TC_OO_2_8: scenes.
+#   Test_TC_OO_2_4: someone who restarts the device, which LightTests.swift does instead.
+#   Test_TC_OO_2_6: a light that stays off at first, an optional feature.
+#   Test_TC_OO_3_2_Simulated: a controller.
 run TC_G_2_2 --endpoint 1
 run TC_GC_2_1 --endpoint 0
 run TC_I_2_4 --endpoint 1
 run TC_LVL_2_3 --endpoint 1
+run_yaml Test_TC_LVL_2_1
+run_yaml Test_TC_LVL_2_2
+run_yaml Test_TC_LVL_3_1
+run_yaml Test_TC_LVL_4_1
+run_yaml Test_TC_LVL_5_1
+run_yaml Test_TC_LVL_6_1
+run_yaml Test_TC_LVL_7_1
+run_yaml Test_TC_LVL_8_1
+run_yaml Test_TC_OO_2_1
+run_yaml Test_TC_OO_2_2
+run_yaml Test_TC_OO_2_3
 run TC_TMP_2_1 --endpoint 2
 
 [ $count -gt 0 ] || { echo "no such test: ${wanted[*]}" && exit 1; }

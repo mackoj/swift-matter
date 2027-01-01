@@ -347,6 +347,7 @@ extension MatterDevice {
         {
             identify(for: try UInt16(tlv: new), endpoint: endpoint)
         }
+        if item.path.cluster == OnOff.id, let endpoint = item.path.endpoint { updateLightTimer(endpoint) }
     }
 
     // MARK: Invoke
