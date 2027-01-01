@@ -44,7 +44,8 @@ extension MatterDevice {
         _ = try await client.invoke(
             path(Self.credentials, 0x0b), fields: .fields([0: .bytes(controller.authority.fabric.root.encoded)]),
             isTimed: false)
-        #expect(await device.failSafe?.root == controller.authority.fabric.root)
+        guard case .pending(let root, _)? = await device.failSafe?.credentials else { throw MatterError.notFound }
+        #expect(root == controller.authority.fabric.root)
     }
 
     /// TC_CGEN_2_4
@@ -68,6 +69,23 @@ extension MatterDevice {
             path(Self.general, 0x00), fields: .fields([0: .uint(0), 1: .uint(0)]), isTimed: false)
         #expect(response?[0] == .uint(0))
         #expect(await device.failSafe == nil)
+    }
+
+    @Test func theRootOfANewFabricIsListedOnce() async throws {
+        // Given
+        let home = Home()
+        _ = try await home.device()
+        let (client, controller) = try await newcomer(home)
+        var commissioning = Commissioning(client: client)
+
+        // When
+        try await commissioning.join(controller.authority, as: 42, policy: policy)
+
+        // Then
+        let roots = Attribute<[TLVValue]>(Self.credentials, 0x0004)
+        #expect(
+            try await client.read([AttributePath(roots, endpoint: 0)])[0].value(as: [TLVValue].self)
+                == [.bytes(controller.authority.fabric.root.encoded)])
     }
 
     /// TC_OPCREDS_3_4

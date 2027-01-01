@@ -9,7 +9,7 @@ extension MatterController {
 extension MatterDevice {
     fileprivate func setReporting(_ isReporting: Bool) {
         for id in subscriptions.keys {
-            subscriptions[id]?.isReporting = isReporting
+            subscriptions[id]?.state = isReporting ? .reporting : .waiting(since: .now, due: nil)
             subscriptions[id]?.nextEvent = eventLog.nextNumber
         }
     }
@@ -256,7 +256,7 @@ private func records(_ reports: [EventReport]) throws -> [EventRecord] { try rep
         // The subscription has started once this one's first report, which comes after, is there.
         var stops = other.updates(of: [], events: [EventPath(cluster: BasicInformation.id)]).makeAsyncIterator()
         _ = await stops.next()
-        while await device.subscriptions.values.filter(\.isActive).count < 2 {
+        while await device.subscriptions.values.filter({ $0.state != .starting }).count < 2 {
             try await Task.sleep(for: .milliseconds(10))
         }
 
@@ -279,7 +279,7 @@ private func records(_ reports: [EventReport]) throws -> [EventRecord] { try rep
         let node = try await home.controller().commission(code: try code(), attestation: policy)
         var updates = node.updates(of: [], events: [EventPath(cluster: BasicInformation.id)]).makeAsyncIterator()
         _ = await updates.next()
-        while await !device.subscriptions.values.contains(where: \.isActive) {
+        while await !device.subscriptions.values.contains(where: { $0.state != .starting }) {
             try await Task.sleep(for: .milliseconds(10))
         }
 

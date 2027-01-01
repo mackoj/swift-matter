@@ -129,6 +129,58 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         #expect(await local.next() == true)
     }
 
+    @Test func changesInQuickSuccessionAreReported() async throws {
+        // Given
+        let home = Home()
+        let device = try await home.device()
+        let light = try await home.controller().commission(code: try code(), attestation: policy)
+        var remote = light.values(of: TemperatureMeasurement.measuredValue, endpoint: 2).makeAsyncIterator()
+        _ = try await remote.next()
+
+        // When
+        let changes = Task {
+            for value in 1...Int16.max {
+                try await device.set(TemperatureMeasurement.measuredValue, to: value, endpoint: 2)
+                try await Task.sleep(for: .milliseconds(2))
+            }
+        }
+        let giveUp = Task {
+            try await Task.sleep(for: .seconds(2))
+            changes.cancel()
+        }
+
+        // Then
+        #expect(try await remote.next() != nil)
+        #expect(!changes.isCancelled)
+        giveUp.cancel()
+        changes.cancel()
+    }
+
+    @Test func aChangeAsAReportStartsKeepsTheSubscription() async throws {
+        // Given
+        let home = Home()
+        let device = try await home.device()
+        let light = try await home.controller().commission(code: try code(), attestation: policy)
+        var remote = light.values(of: TemperatureMeasurement.measuredValue, endpoint: 2).makeAsyncIterator()
+        _ = try await remote.next()
+        let subscriptions = await Set(device.subscriptions.keys)
+
+        // When
+        for value in 1...80 as ClosedRange<Int16> {
+            try await device.set(TemperatureMeasurement.measuredValue, to: value, endpoint: 2)
+            // A report starts 10 ms after a change.
+            let start = ContinuousClock.now + .milliseconds(10)
+            try await Task.sleep(for: .milliseconds(9))
+            while .now < start + .milliseconds(3) {
+                try await device.set(
+                    TemperatureMeasurement.measuredValue, to: .random(in: 100...20_000), endpoint: 2)
+            }
+        }
+
+        // Then
+        #expect(await Set(device.subscriptions.keys) == subscriptions)
+    }
+
     @Test func aRestartedDeviceKeepsItsPlace() async throws {
         // Given
         let home = Home()

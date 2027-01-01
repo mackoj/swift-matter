@@ -197,7 +197,9 @@ extension MatterDevice {
         cluster.add(0x0002, .uint(UInt64(maximumFabrics)))
         cluster.add(0x0003) { device, _ in .uint(UInt64(device.fabrics.count)) }
         cluster.add(0x0004) { device, _ in
-            .array((device.fabrics.map(\.root) + [device.failSafe?.root].compactMap { $0 }).map { .bytes($0.encoded) })
+            var roots = device.fabrics.map(\.root)
+            if case .pending(let root?, _)? = device.failSafe?.credentials { roots.append(root) }
+            return .array(roots.map { .bytes($0.encoded) })
         }
         cluster.add(0x0005) { _, fabric in (fabric ?? 0).tlv }
 
@@ -459,35 +461,34 @@ extension MatterDevice {
     }
 
     fileprivate func makeSigningRequest(isForUpdate: Bool, context: CommandContext) async throws -> [UInt8] {
+        let isCommissioning = await layer.session(context.session)?.peer == .commissioning
         guard let failSafe else { throw InteractionStatus.failsafeRequired }
-        guard !failSafe.isUsed else { throw InteractionStatus.constraintError }
-        if isForUpdate, await layer.session(context.session)?.peer == .commissioning {
-            throw InteractionStatus.invalidCommand
-        }
+        guard case .pending(let root, _) = failSafe.credentials else { throw InteractionStatus.constraintError }
+        if isForUpdate, isCommissioning { throw InteractionStatus.invalidCommand }
         let key = SigningKey()
-        self.failSafe?.key = (key, isForUpdate)
+        self.failSafe?.credentials = .pending(root: root, key: (key, isForUpdate))
         return try SigningRequest.encode(key: key)
     }
 
     fileprivate func addRoot(_ encoded: [UInt8], context: CommandContext) throws {
         guard let failSafe else { throw InteractionStatus.failsafeRequired }
-        guard failSafe.root == nil, !failSafe.isUsed else { throw InteractionStatus.constraintError }
+        guard case .pending(nil, let key) = failSafe.credentials else { throw InteractionStatus.constraintError }
         guard let root = try? MatterCertificate(encoded: encoded), (try? root.checkIsSelfSignedRoot()) != nil else {
             throw InteractionStatus.invalidCommand
         }
-        self.failSafe?.root = root
+        self.failSafe?.credentials = .pending(root: root, key: key)
         markChanged(AttributePath(endpoint: 0, cluster: 0x003e, attribute: 0x0004))
     }
 
     fileprivate func addFabric(_ fields: TLVValue, context: CommandContext) async throws -> TLVValue {
         guard let failSafe else { throw InteractionStatus.failsafeRequired }
-        guard !failSafe.isUsed else { throw InteractionStatus.constraintError }
+        guard case .pending(let root, let key) = failSafe.credentials else { throw InteractionStatus.constraintError }
         let epochKey = try fields.field(2).octets(count: 16)
         let administrator = try NodeID(tlv: fields.field(3))
         let vendor = try VendorID(tlv: fields.field(4))
-        guard let key = failSafe.key else { return Self.response(.missingRequest) }
+        guard let key else { return Self.response(.missingRequest) }
         guard !key.isForUpdate else { throw InteractionStatus.constraintError }
-        guard let root = failSafe.root else { return Self.response(.invalidCertificate, "no root certificate") }
+        guard let root else { return Self.response(.invalidCertificate, "no root certificate") }
         guard administrator.isOperational || (administrator.authenticatedTag.map { $0 & 0xffff != 0 } ?? false) else {
             return Self.response(.invalidAdministrator)
         }
@@ -509,7 +510,7 @@ extension MatterDevice {
         let peer = await layer.session(context.session)?.peer ?? .commissioning
         fabrics.append(fabric)
         lastFabricIndex = index.rawValue
-        self.failSafe?.isUsed = true
+        self.failSafe?.credentials = .used
         self.failSafe?.fabric = index
         guard case .array(let entries)? = values[Self.accessControlPath] else { throw InteractionStatus.failure }
         let entry = AccessControlEntry.administrator(administrator, fabric: index).tlv
@@ -549,8 +550,8 @@ extension MatterDevice {
 
     fileprivate func updateFabric(_ fields: TLVValue, context: CommandContext) async throws -> TLVValue {
         guard let failSafe else { throw InteractionStatus.failsafeRequired }
-        guard !failSafe.isUsed, failSafe.root == nil else { throw InteractionStatus.constraintError }
-        guard let key = failSafe.key else { return Self.response(.missingRequest) }
+        guard case .pending(nil, let key) = failSafe.credentials else { throw InteractionStatus.constraintError }
+        guard let key else { return Self.response(.missingRequest) }
         guard key.isForUpdate else { throw InteractionStatus.constraintError }
         guard let position = fabrics.firstIndex(where: { $0.index == context.fabric }) else {
             return Self.response(.invalidFabricIndex)
@@ -564,7 +565,7 @@ extension MatterDevice {
         case .success(let new):
             guard new.fabricID == old.fabricID else { return Self.response(.invalidCertificate) }
             fabrics[position] = new
-            self.failSafe?.isUsed = true
+            self.failSafe?.credentials = .used
             markFabricsChanged()
             try await advertise()
             return Self.response(.ok, fabric: new.index)
