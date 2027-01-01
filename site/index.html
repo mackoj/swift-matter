@@ -256,7 +256,7 @@ footer a { color: var(--muted); }
 <pre tabindex="0" id="snippet"><span class="c">// Package.swift, in dependencies</span>
 .package(
     url: <span class="s">"https://github.com/mackoj/swift-matter"</span>,
-    from: <span class="s">"0.5.0"</span>)
+    .upToNextMinor(from: <span class="s">"0.6.0"</span>))
 
 <span class="c">// and in your target</span>
 .product(name: <span class="s">"Matter"</span>, package: <span class="s">"swift-matter"</span>),
