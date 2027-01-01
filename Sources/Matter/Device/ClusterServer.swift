@@ -20,12 +20,14 @@ public struct CommandContext: Sendable {
     let session: SessionKey?
 
     /// The value of an attribute of the same endpoint, or `nil` when the endpoint does not have it.
-    public nonisolated(nonsending) func value<Value>(of attribute: Attribute<Value>) async -> Value? {
+    public nonisolated(nonsending) func value<C: Cluster, Value>(of attribute: Attribute<C, Value>) async -> Value? {
         await device.value(of: attribute, endpoint: endpoint)
     }
 
     /// Changes an attribute of the same endpoint, and tells the subscribers.
-    public nonisolated(nonsending) func set<Value>(_ attribute: Attribute<Value>, to value: Value) async throws {
+    public nonisolated(nonsending) func set<C: Cluster, Value>(
+        _ attribute: Attribute<C, Value>, to value: Value
+    ) async throws {
         try await device.set(attribute, to: value, endpoint: endpoint)
     }
 
@@ -70,70 +72,42 @@ public struct ClusterServer: Sendable {
 
     public let id: ClusterID
     public let revision: UInt16
-    /// The cluster's feature map.
-    public let features: UInt32
+    /// The feature map.
+    let features: UInt32
+    /// Why a device can't have this cluster. Its initializer throws it.
+    var problem: DeviceDescriptionError?
     var attributes: [AttributeID: AttributeServer] = [:]
     var commands: [CommandID: CommandServer] = [:]
     var events: [EventID: EventServer] = [:]
 
-    public init(id: ClusterID, revision: UInt16, features: UInt32 = 0) {
+    /// Describes a cluster, standard or yours.
+    ///
+    /// ```swift
+    /// let server = ClusterServer(Fan.self, revision: 1, features: [.multiSpeed]) { cluster in
+    ///     cluster.add(Fan.speed, 0, write: .operate)
+    /// }
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - cluster: its kind. Only its own attributes, commands and events can be added.
+    ///   - revision: the revision of its definition.
+    ///   - features: the features this device has.
+    ///   - build: adds its attributes, its commands and its events.
+    public init<C: Cluster>(
+        _ cluster: C.Type, revision: UInt16, features: C.Features = [], build: (inout Builder<C>) throws -> Void
+    ) rethrows {
+        var builder = Builder<C>(revision: revision, features: features)
+        try build(&builder)
+        self = builder.server
+    }
+
+    // The system clusters are described with raw values.
+
+    init(id: ClusterID, revision: UInt16, features: UInt32 = 0) {
         self.id = id
         self.revision = revision
         self.features = features
     }
-
-    /// Adds an attribute.
-    ///
-    /// - Parameters:
-    ///   - attribute: one of this cluster's.
-    ///   - value: its value until ``MatterDevice/set(_:to:endpoint:)`` or a client changes it.
-    ///   - read: the privilege a client needs to read it.
-    ///   - write: the privilege a client needs to write it, or `nil` when none can.
-    ///   - isPersistent: whether the value survives a restart, in the device's storage.
-    ///   - accepts: whether a client may write this value.
-    public mutating func add<Value>(
-        _ attribute: Attribute<Value>, _ value: Value, read: AccessPrivilege = .view, write: AccessPrivilege? = nil,
-        isPersistent: Bool = false, accepts: @escaping @Sendable (Value) -> Bool = { _ in true }
-    ) {
-        precondition(attribute.cluster == id, "an attribute of another cluster")
-        attributes[attribute.id] = AttributeServer(
-            source: .stored(value.tlv), readPrivilege: read, writePrivilege: write, isPersistent: isPersistent,
-            validate: { value in
-                guard accepts(try Value(tlv: value)) else { throw InteractionStatus.constraintError }
-            })
-    }
-
-    /// Adds a command.
-    ///
-    /// `perform` may throw an ``InteractionStatus``, which the client receives.
-    public mutating func on<Command: ClusterCommand>(
-        _ command: Command.Type, privilege: AccessPrivilege = .operate,
-        perform: @escaping @Sendable (Command, CommandContext) async throws -> Command.Response
-    ) {
-        precondition(Command.cluster == id, "a command of another cluster")
-        commands[Command.id] = CommandServer(
-            responseID: Command.responseID, privilege: privilege, isTimed: Command.isTimed,
-            perform: { fields, context in
-                let decoded: Command
-                do { decoded = try Command(tlv: fields) } catch { throw InteractionStatus.invalidCommand }
-                let response = try await perform(decoded, context)
-                return Command.responseID == nil ? nil : response.tlv
-            })
-    }
-
-    /// Adds an event, for ``MatterDevice/send(_:endpoint:)``.
-    ///
-    /// Every fabric's clients can read it, given the privilege: it must not reveal what one fabric does to another.
-    ///
-    /// - Parameters:
-    ///   - event: one of this cluster's.
-    ///   - read: the privilege a client needs to read it.
-    public mutating func add<Event: ClusterEvent>(_ event: Event.Type, read: AccessPrivilege = .view) {
-        precondition(Event.cluster == id, "an event of another cluster")
-        add(Event.id, priority: Event.priority, read: read)
-    }
-
-    // The system clusters are described with raw values.
 
     mutating func add(_ id: AttributeID, _ value: TLVValue, read: AccessPrivilege = .view) {
         attributes[id] = AttributeServer(source: .stored(value), readPrivilege: read)
@@ -158,6 +132,65 @@ public struct ClusterServer: Sendable {
         commands[id] = CommandServer(
             responseID: response, privilege: privilege, isTimed: isTimed, isFabricScoped: isFabricScoped,
             perform: perform)
+    }
+
+    /// Adds to a cluster what belongs to it, in ``ClusterServer/init(_:revision:features:build:)``.
+    public struct Builder<C: Cluster>: Sendable {
+        var server: ClusterServer
+
+        init(revision: UInt16, features: C.Features = []) {
+            server = ClusterServer(id: C.id, revision: revision, features: features.rawValue)
+        }
+
+        /// Adds an attribute.
+        ///
+        /// - Parameters:
+        ///   - attribute: what to add.
+        ///   - value: its value until ``MatterDevice/set(_:to:endpoint:)`` or a client changes it.
+        ///   - read: the privilege a client needs to read it.
+        ///   - write: the privilege a client needs to write it, or `nil` when none can.
+        ///   - isPersistent: whether the value survives a restart, in the device's storage.
+        ///   - accepts: whether a client may write this value.
+        public mutating func add<Value>(
+            _ attribute: Attribute<C, Value>, _ value: Value, read: AccessPrivilege = .view,
+            write: AccessPrivilege? = nil,
+            isPersistent: Bool = false, accepts: @escaping @Sendable (Value) -> Bool = { _ in true }
+        ) {
+            server.attributes[attribute.id] = AttributeServer(
+                source: .stored(value.tlv), readPrivilege: read, writePrivilege: write, isPersistent: isPersistent,
+                validate: { value in
+                    guard accepts(try Value(tlv: value)) else { throw InteractionStatus.constraintError }
+                })
+        }
+
+        /// Adds a command.
+        ///
+        /// `perform` may throw an ``InteractionStatus``, which the client receives.
+        public mutating func on<Command: ClusterCommand>(
+            _ command: Command.Type, privilege: AccessPrivilege = .operate,
+            perform: @escaping @Sendable (Command, CommandContext) async throws -> Command.Response
+        ) where Command.Cluster == C {
+            server.commands[Command.id] = CommandServer(
+                responseID: Command.responseID, privilege: privilege, isTimed: Command.isTimed,
+                perform: { fields, context in
+                    let decoded: Command
+                    do { decoded = try Command(tlv: fields) } catch { throw InteractionStatus.invalidCommand }
+                    let response = try await perform(decoded, context)
+                    return Command.responseID == nil ? nil : response.tlv
+                })
+        }
+
+        /// Adds an event, for ``MatterDevice/send(_:endpoint:)``.
+        ///
+        /// Every fabric's clients can read it, given the privilege: it must not reveal what one fabric does to another.
+        ///
+        /// - Parameters:
+        ///   - event: what to add.
+        ///   - read: the privilege a client needs to read it.
+        public mutating func add<Event: ClusterEvent>(_ event: Event.Type, read: AccessPrivilege = .view)
+        where Event.Cluster == C {
+            server.add(Event.id, priority: Event.priority, read: read)
+        }
     }
 
     /// The attributes every cluster has (section 7.13).
@@ -265,42 +298,42 @@ extension DeviceEndpoint {
     ///   - id: the endpoint's number.
     ///   - value: hundredths of a degree Celsius, or `nil` while unknown.
     public static func temperatureSensor(id: EndpointID, value: Int16? = nil) -> DeviceEndpoint {
-        var cluster = ClusterServer(id: TemperatureMeasurement.id, revision: 4)
+        var cluster = ClusterServer.Builder<TemperatureMeasurement>(revision: 4)
         cluster.add(TemperatureMeasurement.measuredValue, value)
         cluster.add(TemperatureMeasurement.minMeasuredValue, nil)
         cluster.add(TemperatureMeasurement.maxMeasuredValue, nil)
         return DeviceEndpoint(
-            id: id, deviceTypes: [.init(id: 0x0302, revision: 2)], clusters: [.identify(type: 0), cluster])
+            id: id, deviceTypes: [.init(id: 0x0302, revision: 2)], clusters: [.identify(type: 0), cluster.server])
     }
 
     /// - Parameters:
     ///   - id: the endpoint's number.
     ///   - value: hundredths of a percent, or `nil` while unknown.
     public static func humiditySensor(id: EndpointID, value: UInt16? = nil) -> DeviceEndpoint {
-        var cluster = ClusterServer(id: HumidityMeasurement.id, revision: 3)
+        var cluster = ClusterServer.Builder<HumidityMeasurement>(revision: 3)
         cluster.add(HumidityMeasurement.measuredValue, value)
         cluster.add(HumidityMeasurement.minMeasuredValue, nil)
         cluster.add(HumidityMeasurement.maxMeasuredValue, nil)
         return DeviceEndpoint(
-            id: id, deviceTypes: [.init(id: 0x0307, revision: 2)], clusters: [.identify(type: 0), cluster])
+            id: id, deviceTypes: [.init(id: 0x0307, revision: 2)], clusters: [.identify(type: 0), cluster.server])
     }
 
     /// A door or window sensor.
     public static func contactSensor(id: EndpointID, isClosed: Bool) -> DeviceEndpoint {
-        var cluster = ClusterServer(id: BooleanState.id, revision: 1)
+        var cluster = ClusterServer.Builder<BooleanState>(revision: 1)
         cluster.add(BooleanState.stateValue, isClosed)
         return DeviceEndpoint(
-            id: id, deviceTypes: [.init(id: 0x0015, revision: 2)], clusters: [.identify(type: 0), cluster])
+            id: id, deviceTypes: [.init(id: 0x0015, revision: 2)], clusters: [.identify(type: 0), cluster.server])
     }
 
     /// A passive infrared presence sensor.
     public static func occupancySensor(id: EndpointID, isOccupied: Bool = false) -> DeviceEndpoint {
-        var cluster = ClusterServer(id: OccupancySensing.id, revision: 5, features: 0x02)
+        var cluster = ClusterServer.Builder<OccupancySensing>(revision: 5, features: [.passiveInfrared])
         cluster.add(OccupancySensing.occupancy, isOccupied ? 1 : 0)
         cluster.add(OccupancySensing.occupancySensorType, 0)
         cluster.add(OccupancySensing.occupancySensorTypeBitmap, 1)
         return DeviceEndpoint(
-            id: id, deviceTypes: [.init(id: 0x0107, revision: 4)], clusters: [.identify(type: 0), cluster])
+            id: id, deviceTypes: [.init(id: 0x0107, revision: 4)], clusters: [.identify(type: 0), cluster.server])
     }
 }
 
@@ -308,7 +341,7 @@ extension ClusterServer {
     /// On and off, with the lighting feature: a client can have the light turn off by itself, and choose what it does
     /// after a power cut.
     public static func onOff(isOn: Bool) -> ClusterServer {
-        var cluster = ClusterServer(id: OnOff.id, revision: 6, features: 0x01)
+        var cluster = ClusterServer.Builder<OnOff>(revision: 6, features: [.lighting])
         cluster.add(OnOff.onOff, isOn, isPersistent: true)
         cluster.add(OnOff.globalSceneControl, true)
         cluster.add(OnOff.onTime, 0, write: .operate)
@@ -347,24 +380,24 @@ extension ClusterServer {
             try await context.device.save()
             return NoFields()
         }
-        return cluster
+        return cluster.server
     }
 
     /// - Parameter type: how the device shows itself: 0 for not at all, 2 for a visible indicator.
     public static func identify(type: UInt8) -> ClusterServer {
-        var cluster = ClusterServer(id: Identify.id, revision: 5)
+        var cluster = ClusterServer.Builder<Identify>(revision: 5)
         cluster.add(Identify.identifyTime, 0, write: .operate)
         cluster.add(Identify.identifyType, type)
         cluster.on(Identify.Identify.self, privilege: .manage) { command, context in
             await context.device.identify(for: command.time, endpoint: context.endpoint)
             return NoFields()
         }
-        return cluster
+        return cluster.server
     }
 
     /// Lets controllers put the endpoint in groups, so that one message reaches them all.
     public static func groups() -> ClusterServer {
-        var cluster = ClusterServer(id: Groups.id, revision: 4, features: 0x01)
+        var cluster = ClusterServer.Builder<Groups>(revision: 4, features: [.groupNames])
         cluster.add(Groups.nameSupport, 0x80)
         cluster.on(Groups.AddGroup.self, privilege: .manage) { command, context in
             let status = try await context.device.addGroup(command.group, name: command.name, context: context)
@@ -392,14 +425,14 @@ extension ClusterServer {
             guard status == .success else { throw status }
             return NoFields()
         }
-        return cluster
+        return cluster.server
     }
 
     /// A brightness from 1 to 254, with the lighting feature.
     ///
     /// The device fades by itself: ``MatterDevice/values(of:endpoint:)`` gives each level on the way, up to 50 a second.
     public static func levelControl(level: UInt8) -> ClusterServer {
-        var cluster = ClusterServer(id: LevelControl.id, revision: 6, features: 0x03)
+        var cluster = ClusterServer.Builder<LevelControl>(revision: 6, features: [.onOff, .lighting])
         cluster.add(LevelControl.currentLevel, level, isPersistent: true)
         cluster.add(LevelControl.remainingTime, 0)
         cluster.add(LevelControl.minLevel, 1)
@@ -415,7 +448,7 @@ extension ClusterServer {
                 _ id: CommandID, _ perform: @escaping @Sendable (TLVValue, CommandContext) async throws -> Void
             ) {
                 let id = CommandID(rawValue: id.rawValue + (changesOnOff ? 4 : 0))
-                cluster.on(id, privilege: .operate) { fields, context in
+                cluster.server.on(id, privilege: .operate) { fields, context in
                     do { try await perform(fields, context) } catch is TLVError {
                         throw InteractionStatus.invalidCommand
                     }
@@ -453,7 +486,7 @@ extension ClusterServer {
                     try .init(fields, from: 0), changesOnOff: changesOnOff, endpoint: context.endpoint)
             }
         }
-        return cluster
+        return cluster.server
     }
 
     /// The warmth of a white light.
@@ -464,7 +497,7 @@ extension ClusterServer {
     ///   - mireds: a million divided by kelvins.
     ///   - range: the whites the light can make, from cold to warm.
     public static func colorTemperatureControl(mireds: UInt16, range: ClosedRange<UInt16>) -> ClusterServer {
-        colorControl(.temperature(mireds: mireds), range: range, features: 0x10)
+        colorControl(.temperature(mireds: mireds), range: range, features: [.colorTemperature])
     }
 
     /// A color, which controllers choose by hue and saturation, by x and y, or by the warmth of a white.
@@ -475,22 +508,22 @@ extension ClusterServer {
     ///   - color: the color until a client or the app changes it.
     ///   - range: the whites the light can make, from cold to warm, in mireds.
     public static func colorControl(_ color: LightColor, range: ClosedRange<UInt16>) -> ClusterServer {
-        colorControl(color, range: range, features: 0x19)
+        colorControl(color, range: range, features: [.hueAndSaturation, .xy, .colorTemperature])
     }
 
     private static func colorControl(
-        _ color: LightColor, range: ClosedRange<UInt16>, features: UInt16
+        _ color: LightColor, range: ClosedRange<UInt16>, features: ColorControl.Features
     ) -> ClusterServer {
-        precondition(range.lowerBound > 0 && range.upperBound <= 0xfeff, "mireds go from 1 to 0xfeff")
-        var cluster = ClusterServer(id: ColorControl.id, revision: 7, features: UInt32(features))
+        var cluster = ClusterServer.Builder<ColorControl>(revision: 7, features: features)
+        if range.lowerBound == 0 || range.upperBound > 0xfeff { cluster.server.problem = .invalidWhites(range) }
         cluster.add(ColorControl.remainingTime, 0)
-        let isWhiteOnly = features == 0x10
+        let isWhiteOnly = features == [.colorTemperature]
         // A light that had colors before an update, and has whites only, must not stay in their mode.
         cluster.add(ColorControl.colorMode, color.mode, isPersistent: !isWhiteOnly)
         cluster.add(ColorControl.enhancedColorMode, color.mode, isPersistent: !isWhiteOnly)
         cluster.add(ColorControl.options, 0, write: .operate, accepts: { $0 < 2 })
         cluster.add(ColorControl.numberOfPrimaries, 0)
-        cluster.add(ColorControl.colorCapabilities, features)
+        cluster.add(ColorControl.colorCapabilities, UInt16(features.rawValue))
         cluster.add(ColorControl.colorTempPhysicalMinMireds, range.lowerBound)
         cluster.add(ColorControl.colorTempPhysicalMaxMireds, range.upperBound)
         cluster.add(ColorControl.coupleColorTempToLevelMinMireds, range.lowerBound)
@@ -507,7 +540,7 @@ extension ClusterServer {
         func on<Command: ClusterCommand>(
             _: Command.Type, options index: UInt8, _ movement: @escaping @Sendable (Command) throws -> ColorMovement
         ) {
-            cluster.on(Command.id, privilege: .operate) { fields, context in
+            cluster.server.on(Command.id, privilege: .operate) { fields, context in
                 let command: Command
                 let options: OptionsChange
                 do {
@@ -536,7 +569,7 @@ extension ClusterServer {
             return .change(
                 .temperature, [.temperature(.by(step, try .transition(command.transitionTime)), in: limits)])
         }
-        guard !isWhiteOnly else { return cluster }
+        guard !isWhiteOnly else { return cluster.server }
 
         if case .hue(let hue, let saturation) = color.converted(to: .hueAndSaturation) {
             cluster.add(ColorControl.currentHue, min(hue, 254), isPersistent: true)
@@ -596,7 +629,7 @@ extension ClusterServer {
             let duration = try Duration.transition(command.transitionTime)
             return .change(.xy, [.x(.by(Int(command.x), duration)), .y(.by(Int(command.y), duration))])
         }
-        return cluster
+        return cluster.server
     }
 }
 

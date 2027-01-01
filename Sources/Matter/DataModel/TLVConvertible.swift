@@ -95,21 +95,68 @@ extension Array: TLVConvertible where Element: TLVConvertible {
     }
 }
 
-/// An attribute of a cluster and the type of its value.
-public struct Attribute<Value: TLVConvertible>: Hashable, Sendable {
-    public var cluster: ClusterID
-    public var id: AttributeID
+/// A kind of cluster: what an endpoint can do, such as being turned on and off.
+///
+/// The library has an enumeration without cases for each one, such as ``OnOff``. Yours are made the same way:
+///
+/// ```swift
+/// enum Fan: Cluster {
+///     static let id: ClusterID = 0xfff1_fc00
+///     static let speed = Attribute<UInt8>(0x0000)
+/// }
+/// ```
+public protocol Cluster: Sendable {
+    /// The options a device chooses from. A cluster that has none leaves this out.
+    associatedtype Features: ClusterFeatures = NoFeatures
+    static var id: ClusterID { get }
+}
 
-    public init(_ cluster: ClusterID, _ id: AttributeID) {
-        self.cluster = cluster
-        self.id = id
-    }
+extension Cluster {
+    /// One of the cluster's attributes, as in `static let speed = Attribute<UInt8>(0x0000)`.
+    public typealias Attribute<Value: TLVConvertible> = Matter.Attribute<Self, Value>
+
+    /// The features that a device has chosen.
+    public static var featureMap: Attribute<Features> { Attribute(.featureMap) }
+    /// The revision of the cluster's definition that a device follows.
+    public static var clusterRevision: Attribute<UInt16> { Attribute(.clusterRevision) }
+}
+
+/// The features of a cluster, each with its bit:
+///
+/// ```swift
+/// struct Features: ClusterFeatures {
+///     let rawValue: UInt32
+///     static let multiSpeed = Self(rawValue: 1 << 0)
+/// }
+/// ```
+public protocol ClusterFeatures: OptionSet, TLVConvertible where RawValue == UInt32, Element == Self {}
+
+extension ClusterFeatures {
+    public var tlv: TLVValue { rawValue.tlv }
+    public init(tlv: TLVValue) throws(TLVError) { self.init(rawValue: try tlv.unsigned()) }
+}
+
+/// The features of a cluster that has none.
+public struct NoFeatures: ClusterFeatures {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+}
+
+/// An attribute of a cluster and the type of its value.
+///
+/// It is declared in its ``Cluster``, which gives the name `Attribute` its first parameter.
+public struct Attribute<Owner: Cluster, Value: TLVConvertible>: Hashable, Sendable {
+    public var id: AttributeID
+    public var cluster: ClusterID { Owner.id }
+
+    public init(_ id: AttributeID) { self.id = id }
 }
 
 /// A command of a cluster, with its fields.
 public protocol ClusterCommand: TLVConvertible {
+    /// The cluster it belongs to.
+    associatedtype Cluster: Matter.Cluster
     associatedtype Response: TLVConvertible
-    static var cluster: ClusterID { get }
     static var id: CommandID { get }
     /// The identifier of ``Response``, or `nil` when the answer is a mere status.
     static var responseID: CommandID? { get }
@@ -127,7 +174,8 @@ extension ClusterCommand where Response == NoFields {
 
 /// An event of a cluster, with its fields.
 public protocol ClusterEvent: TLVConvertible {
-    static var cluster: ClusterID { get }
+    /// The cluster it belongs to.
+    associatedtype Cluster: Matter.Cluster
     static var id: EventID { get }
     static var priority: EventPriority { get }
 }

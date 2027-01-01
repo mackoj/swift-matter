@@ -7,6 +7,11 @@ import Testing
 private let fast = SessionParameters(idleInterval: 20, activeInterval: 20)
 let policy = MatterTestCredentials.attestationPolicy
 
+private enum GeneralDiagnostics: Cluster {
+    static let id: ClusterID = 0x0033
+    static let rebootCount = Attribute<UInt16>(0x0001)
+}
+
 /// A home in one process.
 struct Home {
     let network = InMemoryNetwork()
@@ -213,7 +218,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         // Then
         #expect(await second.fabricIDs.count == 1)
         #expect(try await light.read(BasicInformation.nodeLabel, endpoint: 0) == "Kitchen")
-        #expect(try await light.read(Attribute<UInt16>(0x0033, 0x0001), endpoint: 0) == 2)
+        #expect(try await light.read(GeneralDiagnostics.rebootCount, endpoint: 0) == 2)
     }
 
     @Test func aSecondControllerIsLetInByTheFirst() async throws {
@@ -231,8 +236,8 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         try await second.invoke(OnOff.On(), endpoint: 1)
         #expect(try await first.read(OnOff.onOff, endpoint: 1) == true)
         // Each sees its own fabric only.
-        #expect(try await second.read(Attribute<[TLVValue]>(0x003e, 0x0001), endpoint: 0).count == 1)
-        #expect(try await second.read(Attribute<[TLVValue]>(0x001f, 0x0000), endpoint: 0).count == 1)
+        #expect(try await second.read(OperationalCredentials.Attribute<[TLVValue]>(0x0001), endpoint: 0).count == 1)
+        #expect(try await second.read(AccessControl.list, endpoint: 0).count == 1)
 
         // When
         try await first.remove()
@@ -298,7 +303,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         _ = try await home.device()
         let controller = try await home.controller()
         let light = try await controller.commission(code: try code(), attestation: policy)
-        let list = Attribute<[TLVValue]>(0x001f, 0x0000)
+        let list = AccessControl.list
         let me = controller.authority.fabric.nodeID
         func entry(_ privilege: AccessPrivilege, _ targets: [AccessControlEntry.Target]) -> TLVValue {
             AccessControlEntry(fabric: 0, privilege: privilege, mode: 2, subjects: [me], targets: targets).tlv

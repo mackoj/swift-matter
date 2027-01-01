@@ -1,3 +1,14 @@
+enum AccessControl: Cluster {
+    static let id: ClusterID = 0x001f
+    static let list = Attribute<[TLVValue]>(0x0000)
+}
+
+enum GroupKeyManagement: Cluster {
+    static let id: ClusterID = 0x003f
+    static let groupKeyMap = Attribute<[TLVValue]>(0x0000)
+    static let groupTable = Attribute<[TLVValue]>(0x0001)
+}
+
 /// A group of lights, plugs… that one message commands together.
 public struct MatterGroup: Hashable, Sendable {
     public let id: GroupID
@@ -22,10 +33,6 @@ public actor MatterGroups {
         var epochKey: [UInt8]
     }
 
-    private static let accessControlList = Attribute<[TLVValue]>(0x001f, 0x0000)
-    private static let keyManagement: ClusterID = 0x003f
-    private static let groupKeyMap = Attribute<[TLVValue]>(keyManagement, 0x0000)
-    private static let groupTable = Attribute<[TLVValue]>(keyManagement, 0x0001)
     /// What every device accepts for one entry.
     private static let maximumSubjects = 4
     /// Counters set aside at each save.
@@ -145,11 +152,11 @@ public actor MatterGroups {
             7: .null,
         ])
         _ = try await node.invoke(
-            CommandPath(endpoint: 0, cluster: Self.keyManagement, command: 0x00), fields: .fields([0: keySet]))
-        let map = try await node.read(Self.groupKeyMap, endpoint: 0)
+            CommandPath(endpoint: 0, cluster: GroupKeyManagement.id, command: 0x00), fields: .fields([0: keySet]))
+        let map = try await node.read(GroupKeyManagement.groupKeyMap, endpoint: 0)
         if !map.contains(where: { $0[1] == group.id.tlv && $0[2] == secret.keySet.tlv }) {
             let entry = TLVValue.fields([1: group.id.tlv, 2: secret.keySet.tlv])
-            try await node.write(Self.groupKeyMap, map + [entry], endpoint: 0)
+            try await node.write(GroupKeyManagement.groupKeyMap, map + [entry], endpoint: 0)
         }
         try await changeAccess(of: node) { try Self.granting(group.id, in: $0) }
         let response = try await node.invoke(Groups.AddGroup(group: group.id, name: group.name), endpoint: endpoint)
@@ -163,13 +170,15 @@ public actor MatterGroups {
         guard [.success, .notFound].contains(response.status) else {
             throw MatterError.status(response.status, clusterCode: nil)
         }
-        guard try await !node.read(Self.groupTable, endpoint: 0).contains(where: { $0[1] == group.id.tlv }) else {
+        guard
+            try await !node.read(GroupKeyManagement.groupTable, endpoint: 0).contains(where: { $0[1] == group.id.tlv })
+        else {
             return
         }
         try await changeAccess(of: node) { try Self.revoking(group.id, in: $0) }
         do {
             _ = try await node.invoke(
-                CommandPath(endpoint: 0, cluster: Self.keyManagement, command: 0x03),
+                CommandPath(endpoint: 0, cluster: GroupKeyManagement.id, command: 0x03),
                 fields: .fields([0: secret.keySet.tlv]))
         } catch MatterError.status(.notFound, _) {
             // An earlier call got this far.
@@ -177,9 +186,9 @@ public actor MatterGroups {
     }
 
     private func changeAccess(of node: MatterNode, _ change: ([TLVValue]) throws -> [TLVValue]) async throws {
-        let old = try await node.read(Self.accessControlList, endpoint: 0)
+        let old = try await node.read(AccessControl.list, endpoint: 0)
         let new = try change(old)
-        if new != old { try await node.write(Self.accessControlList, new, endpoint: 0) }
+        if new != old { try await node.write(AccessControl.list, new, endpoint: 0) }
     }
 
     /// Whether an entry is one that `granting` makes: groups that may operate the whole device.
@@ -227,7 +236,7 @@ public actor MatterGroups {
     public func invoke<Command: ClusterCommand>(_ command: Command, on group: MatterGroup) async throws {
         // A group can't be asked to wait for the command first.
         guard !Command.isTimed else { throw MatterError.status(.needsTimedInteraction, clusterCode: nil) }
-        try await invoke(Command.cluster, Command.id, fields: command.tlv, on: group)
+        try await invoke(Command.Cluster.id, Command.id, fields: command.tlv, on: group)
     }
 
     /// Sends a command the library has no type for.

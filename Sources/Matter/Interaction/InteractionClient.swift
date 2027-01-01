@@ -105,7 +105,7 @@ struct InteractionClient: Sendable {
 
     func invoke<Command: ClusterCommand>(_ command: Command, endpoint: EndpointID) async throws -> Command.Response {
         let fields = try await invoke(
-            CommandPath(endpoint: endpoint, cluster: Command.cluster, command: Command.id), fields: command.tlv,
+            CommandPath(endpoint: endpoint, cluster: Command.Cluster.id, command: Command.id), fields: command.tlv,
             isTimed: Command.isTimed)
         return try Command.Response(tlv: fields ?? .structure([]))
     }

@@ -31,7 +31,7 @@ public struct AttributePath: Hashable, Sendable {
         self.attribute = attribute
     }
 
-    public init<Value>(_ attribute: Attribute<Value>, endpoint: EndpointID? = nil) {
+    public init<C: Cluster, Value>(_ attribute: Attribute<C, Value>, endpoint: EndpointID? = nil) {
         self.init(endpoint: endpoint, cluster: attribute.cluster, attribute: attribute.id)
     }
 

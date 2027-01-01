@@ -16,11 +16,11 @@ extension MatterDevice {
     }
 }
 
-private enum Button {
+private enum Button: Cluster {
     static let id: ClusterID = 0xfff1_fc01
 
     struct Pressed: ClusterEvent {
-        static let cluster = Button.id
+        typealias Cluster = Button
         static let id: EventID = 0x00
         static let priority = EventPriority.info
         var count: UInt32
@@ -38,14 +38,14 @@ private enum Button {
     }
 
     static var endpoint: DeviceEndpoint {
-        var cluster = ClusterServer(id: id, revision: 1)
-        cluster.add(Pressed.self)
-        return DeviceEndpoint(id: 1, deviceTypes: [.init(id: 0x000f, revision: 3)], clusters: [cluster])
+        DeviceEndpoint(
+            id: 1, deviceTypes: [.init(id: 0x000f, revision: 3)],
+            clusters: [ClusterServer(Button.self, revision: 1) { $0.add(Pressed.self) }])
     }
 }
 
 private let accessChanges = EventPath(endpoint: 0, cluster: 0x001f, event: 0x0000)
-private let accessControlList = Attribute<[TLVValue]>(0x001f, 0x0000)
+private let accessControlList = AccessControl.list
 
 private func records(_ reports: [EventReport]) throws -> [EventRecord] { try reports.map { try $0.result.get() } }
 

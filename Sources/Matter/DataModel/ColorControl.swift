@@ -1,34 +1,49 @@
 /// Color Control (application cluster specification, section 3.2).
-public enum ColorControl {
+public enum ColorControl: Cluster {
     public static let id: ClusterID = 0x0300
+
+    /// What a device can have of this cluster.
+    public struct Features: ClusterFeatures {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+        public static let hueAndSaturation = Self(rawValue: 1 << 0)
+        /// A hue of 16 bits.
+        public static let enhancedHue = Self(rawValue: 1 << 1)
+        /// The color can go round by itself.
+        public static let colorLoop = Self(rawValue: 1 << 2)
+        public static let xy = Self(rawValue: 1 << 3)
+        public static let colorTemperature = Self(rawValue: 1 << 4)
+    }
+
     /// From 0 to 254, all around the circle: 0 is red, a third is green and two thirds are blue.
-    public static let currentHue = Attribute<UInt8>(id, 0x0000)
+    public static let currentHue = Attribute<UInt8>(0x0000)
     /// From 0 for white to 254.
-    public static let currentSaturation = Attribute<UInt8>(id, 0x0001)
+    public static let currentSaturation = Attribute<UInt8>(0x0001)
     /// Tenths of a second until the end of the change under way.
-    public static let remainingTime = Attribute<UInt16>(id, 0x0002)
+    public static let remainingTime = Attribute<UInt16>(0x0002)
     /// CIE 1931, in 65536ths.
-    public static let currentX = Attribute<UInt16>(id, 0x0003)
+    public static let currentX = Attribute<UInt16>(0x0003)
     /// CIE 1931, in 65536ths.
-    public static let currentY = Attribute<UInt16>(id, 0x0004)
+    public static let currentY = Attribute<UInt16>(0x0004)
     /// The warmth of the white: a million divided by kelvins.
-    public static let colorTemperatureMireds = Attribute<UInt16>(id, 0x0007)
+    public static let colorTemperatureMireds = Attribute<UInt16>(0x0007)
     /// Which attributes tell the color. The others may be out of date.
-    public static let colorMode = Attribute<Mode>(id, 0x0008)
-    public static let options = Attribute<UInt8>(id, 0x000f)
-    public static let numberOfPrimaries = Attribute<UInt8?>(id, 0x0010)
+    public static let colorMode = Attribute<Mode>(0x0008)
+    public static let options = Attribute<UInt8>(0x000f)
+    public static let numberOfPrimaries = Attribute<UInt8?>(0x0010)
     /// The same as ``colorMode``, but for lights with the finer hue.
-    public static let enhancedColorMode = Attribute<Mode>(id, 0x4001)
+    public static let enhancedColorMode = Attribute<Mode>(0x4001)
     /// The same bits as the feature map: 0 for hue and saturation, 3 for x and y, 4 for color temperature.
-    public static let colorCapabilities = Attribute<UInt16>(id, 0x400a)
+    public static let colorCapabilities = Attribute<UInt16>(0x400a)
     /// The coldest white the light can make.
-    public static let colorTempPhysicalMinMireds = Attribute<UInt16>(id, 0x400b)
+    public static let colorTempPhysicalMinMireds = Attribute<UInt16>(0x400b)
     /// The warmest white the light can make.
-    public static let colorTempPhysicalMaxMireds = Attribute<UInt16>(id, 0x400c)
+    public static let colorTempPhysicalMaxMireds = Attribute<UInt16>(0x400c)
     /// The white at full brightness, when the white follows the brightness.
-    public static let coupleColorTempToLevelMinMireds = Attribute<UInt16>(id, 0x400d)
+    public static let coupleColorTempToLevelMinMireds = Attribute<UInt16>(0x400d)
     /// The white after a power cut, or `nil` for the same color as before.
-    public static let startUpColorTemperatureMireds = Attribute<UInt16?>(id, 0x4010)
+    public static let startUpColorTemperatureMireds = Attribute<UInt16?>(0x4010)
 
     /// The form in which a light was last given its color.
     public enum Mode: UInt8, TLVConvertible {
@@ -93,7 +108,7 @@ public enum ColorControl {
     /// Changes the hue alone.
     public struct MoveToHue: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x00
         /// Up to 254.
         public var hue: UInt8
@@ -117,7 +132,7 @@ public enum ColorControl {
     /// Changes the hue, round and round, until ``StopMoveStep``.
     public struct MoveHue: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x01
         public var movement: Movement
         /// Hues a second, from 1.
@@ -137,7 +152,7 @@ public enum ColorControl {
     /// Changes the hue by some amount, past the end of the circle if need be.
     public struct StepHue: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x02
         public var direction: Direction
         /// From 1.
@@ -161,7 +176,7 @@ public enum ColorControl {
     /// Changes the saturation alone.
     public struct MoveToSaturation: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x03
         /// Up to 254.
         public var saturation: UInt8
@@ -182,7 +197,7 @@ public enum ColorControl {
     /// Changes the saturation until it ends or ``StopMoveStep``.
     public struct MoveSaturation: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x04
         public var movement: Movement
         /// Saturations a second, from 1.
@@ -202,7 +217,7 @@ public enum ColorControl {
     /// Changes the saturation by some amount.
     public struct StepSaturation: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x05
         public var direction: Direction
         /// From 1.
@@ -226,7 +241,7 @@ public enum ColorControl {
     /// Changes the color, the hue by the shortest way.
     public struct MoveToHueAndSaturation: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x06
         /// Up to 254.
         public var hue: UInt8
@@ -251,7 +266,7 @@ public enum ColorControl {
     /// Changes the color to a point of the CIE 1931 diagram.
     public struct MoveToColor: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x07
         /// In 65536ths, up to 0xfeff.
         public var x: UInt16
@@ -276,7 +291,7 @@ public enum ColorControl {
     /// Moves the color in the CIE 1931 diagram until its edges or ``StopMoveStep``. Two zeros stop it.
     public struct MoveColor: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x08
         /// 65536ths a second.
         public var rateX: Int16
@@ -297,7 +312,7 @@ public enum ColorControl {
     /// Moves the color in the CIE 1931 diagram by some amount.
     public struct StepColor: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x09
         /// In 65536ths.
         public var x: Int16
@@ -322,7 +337,7 @@ public enum ColorControl {
     /// Makes the light white, as warm as asked, or as near as the light can.
     public struct MoveToColorTemperature: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x0a
         /// A million divided by kelvins, up to 0xfeff: more is warmer.
         public var mireds: UInt16
@@ -343,7 +358,7 @@ public enum ColorControl {
     /// Leaves the color as it is.
     public struct StopMoveStep: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x47
 
         public init() {}
@@ -354,7 +369,7 @@ public enum ColorControl {
     /// Makes the white warmer, which is up, or colder, until a limit or ``StopMoveStep``.
     public struct MoveColorTemperature: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x4b
         public var movement: Movement
         /// Mireds a second, from 1.
@@ -382,7 +397,7 @@ public enum ColorControl {
     /// Makes the white warmer, which is up, or colder, by some amount.
     public struct StepColorTemperature: ClusterCommand {
         public typealias Response = NoFields
-        public static let cluster = ColorControl.id
+        public typealias Cluster = ColorControl
         public static let id: CommandID = 0x4c
         public var direction: Direction
         /// In mireds, from 1.

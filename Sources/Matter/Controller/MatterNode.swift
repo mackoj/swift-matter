@@ -32,8 +32,8 @@ public struct MatterNode: Sendable {
     }
 
     /// Reads an attribute.
-    public nonisolated(nonsending) func read<Value>(
-        _ attribute: Attribute<Value>, endpoint: EndpointID
+    public nonisolated(nonsending) func read<C: Cluster, Value>(
+        _ attribute: Attribute<C, Value>, endpoint: EndpointID
     ) async throws -> Value {
         let reports = try await read([AttributePath(attribute, endpoint: endpoint)])
         guard let report = reports.first else { throw MatterError.protocolViolation("missing attribute") }
@@ -59,8 +59,8 @@ public struct MatterNode: Sendable {
     }
 
     /// Writes an attribute.
-    public nonisolated(nonsending) func write<Value>(
-        _ attribute: Attribute<Value>, _ value: Value, endpoint: EndpointID
+    public nonisolated(nonsending) func write<C: Cluster, Value>(
+        _ attribute: Attribute<C, Value>, _ value: Value, endpoint: EndpointID
     ) async throws {
         try await use(retries: false) {
             try await $0.write(value.tlv, to: AttributePath(attribute, endpoint: endpoint))
@@ -105,8 +105,8 @@ public struct MatterNode: Sendable {
     }
 
     /// Follows one attribute: its value, then each new one. Throws when the node refuses to tell it.
-    public func values<Value>(
-        of attribute: Attribute<Value>, endpoint: EndpointID
+    public func values<C: Cluster, Value>(
+        of attribute: Attribute<C, Value>, endpoint: EndpointID
     ) -> AsyncThrowingStream<Value, any Error> {
         let updates = updates(of: [AttributePath(attribute, endpoint: endpoint)])
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: Value.self)
@@ -169,7 +169,7 @@ public struct MatterNode: Sendable {
 
     /// Makes the node leave the fabric.
     public nonisolated(nonsending) func remove() async throws {
-        let index = try await read(Attribute<FabricIndex>(0x003e, 0x0005), endpoint: 0)
+        let index = try await read(OperationalCredentials.currentFabricIndex, endpoint: 0)
         let response = try await invoke(
             CommandPath(endpoint: 0, cluster: 0x003e, command: 0x0a), fields: .fields([0: index.tlv]))
         try Commissioning.check(response, step: "RemoveFabric")

@@ -9,6 +9,16 @@ import Matter
 import MatterNIO
 import MatterTestCredentials
 
+enum AccessControl: Cluster {
+    static let id: ClusterID = 0x001f
+    static let list = Attribute<[TLVValue]>(0x0000)
+}
+
+enum GroupKeyManagement: Cluster {
+    static let id: ClusterID = 0x003f
+    static let groupKeyMap = Attribute<[TLVValue]>(0x0000)
+}
+
 actor MemoryStorage: MatterStorage {
     private var bytes: [UInt8]?
     func load() -> [UInt8]? { bytes }
@@ -92,7 +102,7 @@ func run() async throws {
     } catch MatterError.status(.unsupportedEndpoint, _) { print("ok refusal") }
 
     // The list of who may do what, with an entry added.
-    let list = Attribute<[TLVValue]>(0x001f, 0x0000)
+    let list = AccessControl.list
     let entries = try await light.read(list, endpoint: 0)
     let viewer = TLVValue.structure([
         TLVElement(tag: .context(1), value: .uint(1)), TLVElement(tag: .context(2), value: .uint(2)),
@@ -146,7 +156,7 @@ func comeBack(to light: MatterNode, _ controller: MatterController) async throws
 
 /// One message commands a group, and nothing answers it.
 func useGroups(_ light: MatterNode, _ controller: MatterController) async throws {
-    let accessControlList = Attribute<[TLVValue]>(0x001f, 0x0000)
+    let accessControlList = AccessControl.list
     let entries = try await light.read(accessControlList, endpoint: 0)
     var values = light.values(of: OnOff.onOff, endpoint: 1).makeAsyncIterator()
     let isOn = try await values.next()
@@ -162,7 +172,7 @@ func useGroups(_ light: MatterNode, _ controller: MatterController) async throws
     try check(try await values.next() == isOn, "command it again")
 
     try await groups.remove(light, endpoint: 1, from: group)
-    let groupKeyMap = Attribute<[TLVValue]>(0x003f, 0x0000)
+    let groupKeyMap = GroupKeyManagement.groupKeyMap
     try check(try await light.read(groupKeyMap, endpoint: 0).isEmpty, "leave a group")
     try check(try await light.read(accessControlList, endpoint: 0).count == entries.count, "without a trace")
     await controller.stop()
