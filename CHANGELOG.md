@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Lights that fade, turn off by themselves, and start as their owner chose: the lighting features of On/Off and Level
+Control.
+
+- A device applies transition times. `values(of: LevelControl.currentLevel, endpoint:)` gives each level on the way, up to
+  50 a second, where it used to give the last one alone.
+- New commands: `LevelControl.Move`, `Step` and `Stop`, with their `WithOnOff` twins, `OnOff.OnWithTimedOff`,
+  `OffWithEffect` and `OnWithRecallGlobalScene`.
+- New attributes: `LevelControl.remainingTime` and `startUpCurrentLevel`, `OnOff.onTime`, `offWaitTime`, `startUpOnOff`
+  and `globalSceneControl`.
+- `ClusterServer.onOff(isOn:)` and `levelControl(level:)` have all of it, and so do lights and plugs.
+
+Fixed, in a device: a level command obeys its own options, `OnLevel` is applied, and a `Move` at rate 0 or a `Step` of
+size 0 is refused.
+
 ## 0.3.0 (2027-01-01)
 
 Groups: one message commands several devices.

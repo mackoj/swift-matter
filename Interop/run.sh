@@ -7,7 +7,7 @@
 #
 # Usage: Interop/run.sh [device|controller|certification [<test>…]]    SKIP_BUILD=1 reuses the last build.
 #
-# Without an argument it runs 1 and 2: the certification scripts take a quarter of an hour.
+# Without an argument it runs 1 and 2: the certification scripts take half an hour.
 #
 # Needs Apple's `container` or Docker (CONTAINER=docker). The first run downloads the SDK's
 # image, about 3 GB.
@@ -32,13 +32,33 @@ mkdir -p "$build"
         mkdir -p /build/bin
         cp "$(swift build $options --show-bin-path)"/interop-{device,controller} /build/bin/'
 
+# The image has no YAML tests: they come from the sources it was built from.
+sdk_commit="b48a0d3cfe1b401f3234c77761a8fa8692777945"
+sdk_sources="$root/Interop/.build/sdk"
+fetch_sdk_sources() {
+    [ "$(git -C "$sdk_sources" rev-parse HEAD 2>/dev/null)" = "$sdk_commit" ] && return
+    rm -rf "$sdk_sources"
+    git init --quiet "$sdk_sources"
+    git -C "$sdk_sources" remote add origin https://github.com/project-chip/connectedhomeip
+    git -C "$sdk_sources" sparse-checkout set --no-cone /SPECIFICATION_VERSION /scripts/tests/chipyaml/ \
+        /scripts/tests/chiptest/ /src/app/zap-templates/zcl/data-model/chip/ \
+        '/src/app/tests/suites/certification/Test_TC_OO_*' '/src/app/tests/suites/certification/Test_TC_LVL_*' \
+        /src/app/tests/suites/certification/PICS.yaml /src/app/tests/suites/certification/ci-pics-values
+    git -C "$sdk_sources" fetch --quiet --depth 1 --filter blob:none origin "$sdk_commit"
+    git -C "$sdk_sources" checkout --quiet FETCH_HEAD
+}
+
 run() {
     "$container" run --rm --cap-add NET_ADMIN --volume "$root/Interop:/interop:ro" --entrypoint /bin/bash \
         "$sdk_image" "/interop/$1.sh" "${@:2}"
 }
 
 case "${1:-all}" in
-    device | controller | certification) run "$@" ;;
+    device | controller) run "$@" ;;
+    certification)
+        fetch_sdk_sources
+        run "$@"
+        ;;
     all)
         run device
         run controller

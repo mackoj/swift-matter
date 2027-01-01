@@ -50,6 +50,19 @@ func run() async throws {
     try await light.invoke(OnOff.On(), endpoint: 1)
     try check(try await values.next() == true, "report of a change")
 
+    try await light.invoke(LevelControl.MoveToLevel(level: 254), endpoint: 1)
+    try await light.invoke(LevelControl.MoveToLevel(level: 1, transitionTime: 100), endpoint: 1)
+    try await Task.sleep(for: .seconds(1))
+    try await light.invoke(LevelControl.Stop(), endpoint: 1)
+    let level = try await light.read(LevelControl.currentLevel, endpoint: 1) ?? 0
+    try check((100..<254).contains(level), "dim, and stop on the way")
+    try await light.invoke(LevelControl.StepWithOnOff(.down, size: 254), endpoint: 1)
+    try check(try await values.next() == false, "dim until it turns off")
+    try await light.invoke(OnOff.OnWithTimedOff(onTime: 10), endpoint: 1)
+    try check(try await values.next() == true, "turn on for a second")
+    try check(try await values.next() == false, "which ends")
+    try await light.invoke(OnOff.On(), endpoint: 1)
+
     var starts = light.events(of: BasicInformation.StartUp.self, endpoint: 0).makeAsyncIterator()
     try check(
         try await starts.next()?.softwareVersion == light.read(BasicInformation.softwareVersion, endpoint: 0), "event")

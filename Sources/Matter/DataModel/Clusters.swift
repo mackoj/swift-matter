@@ -2,6 +2,14 @@
 public enum OnOff {
     public static let id: ClusterID = 0x0006
     public static let onOff = Attribute<Bool>(id, 0x0000)
+    /// Whether the next ``OffWithEffect`` stores the scene.
+    public static let globalSceneControl = Attribute<Bool>(id, 0x4000)
+    /// Tenths of a second until the light turns off, or 0 for never.
+    public static let onTime = Attribute<UInt16>(id, 0x4001)
+    /// Tenths of a second during which ``OnWithTimedOff`` leaves the light off.
+    public static let offWaitTime = Attribute<UInt16>(id, 0x4002)
+    /// After a power cut: 0 for off, 1 for on, 2 for the contrary of before, `nil` for the same as before.
+    public static let startUpOnOff = Attribute<UInt8?>(id, 0x4003)
 
     public struct Off: FieldlessCommand {
         public static let cluster = OnOff.id
@@ -17,6 +25,58 @@ public enum OnOff {
         public static let cluster = OnOff.id
         public static let id: CommandID = 0x02
         public init() {}
+    }
+
+    /// Turns the light off, in a way of its own if it has one.
+    public struct OffWithEffect: ClusterCommand {
+        public typealias Response = NoFields
+        public static let cluster = OnOff.id
+        public static let id: CommandID = 0x40
+        /// 0 to fade, 1 to brighten first, as a light bulb that dies.
+        public var effect: UInt8
+        public var variant: UInt8
+
+        public init(effect: UInt8 = 0, variant: UInt8 = 0) {
+            self.effect = effect
+            self.variant = variant
+        }
+        public var tlv: TLVValue { .fields([0: effect.tlv, 1: variant.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) {
+            effect = try tlv.field(0).unsigned()
+            variant = try tlv.field(1).unsigned()
+        }
+    }
+
+    /// Turns the light on as it was before ``OffWithEffect``.
+    public struct OnWithRecallGlobalScene: FieldlessCommand {
+        public static let cluster = OnOff.id
+        public static let id: CommandID = 0x41
+        public init() {}
+    }
+
+    /// Turns the light on for a while, as a presence sensor does.
+    public struct OnWithTimedOff: ClusterCommand {
+        public typealias Response = NoFields
+        public static let cluster = OnOff.id
+        public static let id: CommandID = 0x42
+        /// Does nothing to a light that is off.
+        public var onlyWhenOn: Bool
+        /// Tenths of a second, below 65 535.
+        public var onTime: UInt16
+        /// Tenths of a second, below 65 535, during which the same command leaves the light off once it turned off.
+        public var offWaitTime: UInt16
+
+        public init(onTime: UInt16, offWaitTime: UInt16 = 0, onlyWhenOn: Bool = false) {
+            self.onTime = onTime
+            self.offWaitTime = offWaitTime
+            self.onlyWhenOn = onlyWhenOn
+        }
+        public var tlv: TLVValue { .fields([0: .uint(onlyWhenOn ? 1 : 0), 1: onTime.tlv, 2: offWaitTime.tlv]) }
+        public init(tlv: TLVValue) throws(TLVError) {
+            onlyWhenOn = try tlv.field(0).unsigned(UInt8.self) & 1 != 0
+            onTime = try tlv.field(1).unsigned()
+            offWaitTime = try tlv.field(2).unsigned()
+        }
     }
 }
 
@@ -165,10 +225,31 @@ public enum Groups {
 public enum LevelControl {
     public static let id: ClusterID = 0x0008
     public static let currentLevel = Attribute<UInt8?>(id, 0x0000)
+    /// Tenths of a second until the end of the change under way.
+    public static let remainingTime = Attribute<UInt16>(id, 0x0001)
     public static let minLevel = Attribute<UInt8>(id, 0x0002)
     public static let maxLevel = Attribute<UInt8>(id, 0x0003)
     public static let options = Attribute<UInt8>(id, 0x000f)
+    /// The level of a light that turns on, or `nil` for the same as before.
     public static let onLevel = Attribute<UInt8?>(id, 0x0011)
+    /// The level after a power cut, 0 for the lowest, or `nil` for the same as before.
+    public static let startUpCurrentLevel = Attribute<UInt8?>(id, 0x4000)
+
+    /// What a command changes in ``options`` for itself.
+    struct OptionsChange {
+        var mask: UInt8
+        var values: UInt8
+
+        /// - Parameters:
+        ///   - fields: the command's.
+        ///   - index: where the mask is. The values follow.
+        init(_ fields: TLVValue, from index: UInt8) throws(TLVError) {
+            mask = try fields[index]?.unsigned() ?? 0
+            values = try fields[index + 1]?.unsigned() ?? 0
+        }
+
+        func applied(to options: UInt8) -> UInt8 { options & ~mask | values & mask }
+    }
 
     /// The fields that every movement shares.
     private static func fields(_ first: UInt8, _ transition: UInt16?) -> TLVValue {
@@ -213,6 +294,131 @@ public enum LevelControl {
             level = try tlv.field(0).unsigned()
             transitionTime = try .init(tlv: tlv[1] ?? .null)
         }
+    }
+
+    public enum Direction: UInt8, TLVConvertible {
+        case up = 0
+        case down = 1
+
+        public var tlv: TLVValue { .uint(UInt64(rawValue)) }
+        public init(tlv: TLVValue) throws(TLVError) {
+            guard let direction = Direction(rawValue: try tlv.unsigned()) else { throw .unexpectedValue }
+            self = direction
+        }
+    }
+
+    /// Changes the level of a light that is on until it ends or ``Stop``.
+    public struct Move: ClusterCommand {
+        public typealias Response = NoFields
+        public static let cluster = LevelControl.id
+        public static let id: CommandID = 0x01
+        public var direction: Direction
+        /// Levels a second, from 1, or `nil` for the device's own pace.
+        public var rate: UInt8?
+
+        public init(_ direction: Direction, rate: UInt8? = nil) {
+            self.direction = direction
+            self.rate = rate
+        }
+        public var tlv: TLVValue { .fields([0: direction.tlv, 1: rate.tlv, 2: .uint(0), 3: .uint(0)]) }
+        public init(tlv: TLVValue) throws(TLVError) {
+            direction = try .init(tlv: tlv.field(0))
+            rate = try .init(tlv: tlv[1] ?? .null)
+        }
+    }
+
+    /// Changes the level of a light that is on by some amount.
+    public struct Step: ClusterCommand {
+        public typealias Response = NoFields
+        public static let cluster = LevelControl.id
+        public static let id: CommandID = 0x02
+        public var direction: Direction
+        /// From 1.
+        public var size: UInt8
+        /// Tenths of a second, or `nil` for the device's own pace.
+        public var transitionTime: UInt16?
+
+        public init(_ direction: Direction, size: UInt8, transitionTime: UInt16? = nil) {
+            self.direction = direction
+            self.size = size
+            self.transitionTime = transitionTime
+        }
+        public var tlv: TLVValue {
+            .fields([0: direction.tlv, 1: size.tlv, 2: transitionTime.tlv, 3: .uint(0), 4: .uint(0)])
+        }
+        public init(tlv: TLVValue) throws(TLVError) {
+            direction = try .init(tlv: tlv.field(0))
+            size = try tlv.field(1).unsigned()
+            transitionTime = try .init(tlv: tlv[2] ?? .null)
+        }
+    }
+
+    /// Leaves the light as bright as it is.
+    public struct Stop: ClusterCommand {
+        public typealias Response = NoFields
+        public static let cluster = LevelControl.id
+        public static let id: CommandID = 0x03
+
+        public init() {}
+        public var tlv: TLVValue { .fields([0: .uint(0), 1: .uint(0)]) }
+        public init(tlv: TLVValue) {}
+    }
+
+    /// Changes the level and turns the light on, or off at the lowest level, until it ends or ``StopWithOnOff``.
+    public struct MoveWithOnOff: ClusterCommand {
+        public typealias Response = NoFields
+        public static let cluster = LevelControl.id
+        public static let id: CommandID = 0x05
+        public var direction: Direction
+        /// Levels a second, from 1, or `nil` for the device's own pace.
+        public var rate: UInt8?
+
+        public init(_ direction: Direction, rate: UInt8? = nil) {
+            self.direction = direction
+            self.rate = rate
+        }
+        public var tlv: TLVValue { .fields([0: direction.tlv, 1: rate.tlv, 2: .uint(0), 3: .uint(0)]) }
+        public init(tlv: TLVValue) throws(TLVError) {
+            direction = try .init(tlv: tlv.field(0))
+            rate = try .init(tlv: tlv[1] ?? .null)
+        }
+    }
+
+    /// Changes the level and turns the light on, or off at the lowest level, by some amount.
+    public struct StepWithOnOff: ClusterCommand {
+        public typealias Response = NoFields
+        public static let cluster = LevelControl.id
+        public static let id: CommandID = 0x06
+        public var direction: Direction
+        /// From 1.
+        public var size: UInt8
+        /// Tenths of a second, or `nil` for the device's own pace.
+        public var transitionTime: UInt16?
+
+        public init(_ direction: Direction, size: UInt8, transitionTime: UInt16? = nil) {
+            self.direction = direction
+            self.size = size
+            self.transitionTime = transitionTime
+        }
+        public var tlv: TLVValue {
+            .fields([0: direction.tlv, 1: size.tlv, 2: transitionTime.tlv, 3: .uint(0), 4: .uint(0)])
+        }
+        public init(tlv: TLVValue) throws(TLVError) {
+            direction = try .init(tlv: tlv.field(0))
+            size = try tlv.field(1).unsigned()
+            transitionTime = try .init(tlv: tlv[2] ?? .null)
+        }
+    }
+
+    /// Leaves the light as bright as it is, even one that is off.
+    public struct StopWithOnOff: ClusterCommand {
+        public typealias Response = NoFields
+        public static let cluster = LevelControl.id
+        public static let id: CommandID = 0x07
+
+        public init() {}
+        public var tlv: TLVValue { .fields([0: .uint(0), 1: .uint(0)]) }
+        public init(tlv: TLVValue) {}
     }
 }
 
