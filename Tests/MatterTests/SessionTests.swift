@@ -194,6 +194,8 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
         for _ in 0..<2 {
             sessions.append(try await connect())
             #expect(await pair.network.handshake() == [.sigma1, .sigma2Resume, .statusReport])
+            // The device remembers after the confirmation, which nothing answers.
+            #expect(try await eventually { await pair.server.resumptions.count == 1 })
         }
 
         // Then
