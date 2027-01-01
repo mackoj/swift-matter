@@ -15,8 +15,13 @@ public struct EventPath: Hashable, Sendable {
         self.isUrgent = isUrgent
     }
 
-    public init<Event: ClusterEvent>(_ event: Event.Type, endpoint: EndpointID? = nil) {
+    init<Event: ClusterEvent>(_ event: Event.Type, endpoint: EndpointID? = nil) {
         self.init(endpoint: endpoint, cluster: Event.Cluster.id, event: Event.id)
+    }
+
+    /// Names a kind of event, of every endpoint by default: `.event(BasicInformation.StartUp.self, endpoint: 0)`.
+    public static func event<Event: ClusterEvent>(_ event: Event.Type, endpoint: EndpointID? = nil) -> EventPath {
+        EventPath(event, endpoint: endpoint)
     }
 
     var tlv: TLVValue {

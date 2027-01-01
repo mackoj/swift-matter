@@ -4,7 +4,7 @@ import Testing
 @testable import Matter
 
 extension MatterController {
-    fileprivate func setReportMargin(_ margin: Duration) { reportMargin = margin }
+    func setReportMargin(_ margin: Duration) { reportMargin = margin }
 }
 
 extension MatterDevice {
@@ -150,9 +150,9 @@ private func records(_ reports: [EventReport]) throws -> [EventRecord] { try rep
         try await restarted.send(Button.Pressed(count: 2), endpoint: 1)
 
         // Then
-        #expect(await events.next() == .unreachable)
+        guard case .unreachable? = await events.next() else { throw MatterError.notFound }
         var next = await events.next()
-        while next == .unreachable { next = await events.next() }
+        while case .unreachable = next { next = await events.next() }
         guard case .events(let second)? = next else { throw MatterError.notFound }
         #expect(try records(second).map { try $0.value(as: Button.Pressed.self).count } == [2])
     }

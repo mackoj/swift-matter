@@ -69,6 +69,45 @@ takes the certificates the CSA publishes in its [ledger](https://webui.dcl.csa-i
 A device already used by another controller, such as Apple Home, joins yours too: turn on pairing mode there and use the
 code it shows. `light.openCommissioningWindow()` does the same from here.
 
+### Devices you don't know
+
+Ask a node what it is made of:
+
+```swift
+for endpoint in try await light.readEndpoints() {
+    print("endpoint", endpoint.id, "is", endpoint.deviceTypes.map(\.id), "and is in", endpoint.parent ?? 0)
+    if let features = endpoint.features(of: LevelControl.self), features.contains(.lighting) { print("it dims") }
+}
+```
+
+`light.endpoints()` gives them as an async sequence, which tells when a lamp is added to a bridge or taken away.
+
+Read as many attributes as you like at once, and follow them with `light.updates(of:)`, in one subscription:
+
+```swift
+let reports = try await light.read([
+    .attribute(OnOff.onOff, endpoint: 1), .attribute(LevelControl.currentLevel, endpoint: 1),
+])
+let level = try reports.value(of: LevelControl.currentLevel, endpoint: 1)
+```
+
+### A lost light
+
+`values(of:)` stays silent while a light is unplugged: its last value is not the truth anymore. A screen can show it:
+
+```swift
+for await presence in light.presence() {
+    switch presence {
+    case .reachable: row.isGreyedOut = false
+    case .unreachable: row.isGreyedOut = true
+    @unknown default: break
+    }
+}
+```
+
+The controller keeps trying, less and less often. `.unreachable(nextAttempt:)` says when, and `await light.reconnect()`
+tries now.
+
 ### When it fails
 
 Each operation has its errors, and each error is something you can tell your user:

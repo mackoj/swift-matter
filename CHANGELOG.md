@@ -33,6 +33,13 @@
 - **Breaking:** a controller and a device own their `MatterTransport` and their `MatterDiscovery`, which have a `close()`
   for the end: give each its own. Their sockets used to stay open. `MulticastDiscovery.shutdown()` is now `close()`.
 - A stopped controller throws `NodeError.notRunning`, and a stopped device `MatterError.notRunning`.
+- `MatterNode.read(_:)` and `updates(of:)` take any number of paths, whatever the node accepts at a time.
+- **Breaking:** they give `NodeReports`, a collection with `value(of:endpoint:)`, instead of an array. A path is written
+  `.attribute(OnOff.onOff, endpoint: 1)` or `.event(BasicInformation.StartUp.self, endpoint: 0)`.
+- `MatterNode.readEndpoints()` and `endpoints()` tell what a node is made of: device types, clusters, features, tags and
+  the parts of a bridge.
+- `MatterNode.presence()` tells when a node is lost and when it is back, and `reconnect()` tries at once. **Breaking:**
+  `NodeUpdate.unreachable` says when the next attempt is.
 - Swift 6.2.3 or later.
 
 Fixed: a command or a write too large for a message stopped the program. It throws `MatterError.protocolViolation`.

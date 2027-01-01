@@ -1,9 +1,9 @@
 // Commissions one of the SDK's example lights and uses it.
 //
-//     interop-controller <setup code> [groups | resume]
+//     interop-controller <setup code> [groups | resume | bridge]
 //
 // With `groups`, it commands the light as a member of a group instead. With `resume`, it comes back to the light after
-// a restart, which the standard input announces with a line.
+// a restart, which the standard input announces with a line. With `bridge`, it looks at what is behind a bridge.
 import Foundation
 import Matter
 import MatterNIO
@@ -34,6 +34,19 @@ func check(_ condition: Bool, _ step: String) throws {
     print("ok", step)
 }
 
+/// The bridge has an aggregator at endpoint 1, and lights behind it.
+func exploreBridge(_ bridge: MatterNode, _ controller: MatterController) async throws {
+    let endpoints = try await bridge.readEndpoints()
+    for endpoint in endpoints {
+        print("  endpoint", endpoint.id, endpoint.deviceTypes.map(\.id), "in", endpoint.parent.map { "\($0)" } ?? "-")
+    }
+    let aggregator = endpoints.first { $0.deviceTypes.contains { $0.id == 0x000e } }
+    try check(endpoints.contains { $0.parent == aggregator?.id && $0.clusters.contains(OnOff.id) }, "find the lights")
+    var changes = bridge.endpoints().makeAsyncIterator()
+    try check(try await changes.next() == endpoints, "follow the endpoints")
+    await controller.stop()
+}
+
 func run() async throws {
     let controller = await MatterController(
         authority: try FabricAuthority(vendorID: .test), transport: try await UDPTransport(),
@@ -42,6 +55,7 @@ func run() async throws {
     let light = try await controller.commission(
         code: CommandLine.arguments[1], attestation: MatterTestCredentials.attestationPolicy)
     print("ok commission, with attestation")
+    if CommandLine.arguments.last == "bridge" { return try await exploreBridge(light, controller) }
     if CommandLine.arguments.last == "groups" { return try await useGroups(light, controller) }
     if CommandLine.arguments.last == "resume" { return try await comeBack(to: light, controller) }
 
@@ -52,6 +66,15 @@ func run() async throws {
     let everything = try await light.read([AttributePath()])
     print("ok read everything:", everything.count, "attributes")
     try check(everything.count > 100, "wildcard read")
+
+    // More than a node takes at once, and with a subscription, more than it follows at once.
+    let paths = everything.prefix(40).map(\.path)
+    try check(Set(try await light.read(paths).map(\.path)) == Set(paths), "read 40 attributes")
+    var updates = light.updates(of: paths).makeAsyncIterator()
+    guard case .reports(let followed)? = await updates.next() else { throw Failure(step: "follow 40 attributes") }
+    try check(Set(followed.map(\.path)) == Set(paths), "follow 40 attributes")
+    let lamp = try await light.readEndpoints().first { $0.id == 1 }
+    try check(lamp?.features(of: LevelControl.self)?.contains(.lighting) == true, "read the endpoints")
 
     try await light.write(BasicInformation.nodeLabel, "Swift", endpoint: 0)
     try check(try await light.read(BasicInformation.nodeLabel, endpoint: 0) == "Swift", "write")

@@ -4,6 +4,33 @@ import MatterTestCredentials
 import MatterTesting
 import Testing
 
+@MainActor private final class Row {
+    var isGreyedOut = false
+}
+
+private func exploreADevice(light: MatterNode) async throws {
+    for endpoint in try await light.readEndpoints() {
+        print("endpoint", endpoint.id, "is", endpoint.deviceTypes.map(\.id), "and is in", endpoint.parent ?? 0)
+        if let features = endpoint.features(of: LevelControl.self), features.contains(.lighting) { print("it dims") }
+    }
+
+    let reports = try await light.read([
+        .attribute(OnOff.onOff, endpoint: 1), .attribute(LevelControl.currentLevel, endpoint: 1),
+    ])
+    let level = try reports.value(of: LevelControl.currentLevel, endpoint: 1)
+    print(level as Any)
+}
+
+@MainActor private func showALostLight(light: MatterNode, row: Row) async {
+    for await presence in light.presence() {
+        switch presence {
+        case .reachable: row.isGreyedOut = false
+        case .unreachable: row.isGreyedOut = true
+        @unknown default: break
+        }
+    }
+}
+
 private func addADevice(
     code: String, controller: MatterController, policy: AttestationPolicy, show: (String) -> Void
 ) async -> MatterNode? {
@@ -205,6 +232,8 @@ private struct NoDiscovery: MatterDiscovery {
     @Test func theSnippetsCompile() {
         _ = controlADevice
         _ = addADevice
+        _ = exploreADevice
+        _ = showALostLight
         _ = beADevice
     }
 }
