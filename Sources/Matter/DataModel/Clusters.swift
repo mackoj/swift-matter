@@ -221,6 +221,22 @@ public enum Groups {
     }
 }
 
+/// What a command changes for itself in the options of Level Control or Color Control.
+struct OptionsChange {
+    var mask: UInt8
+    var values: UInt8
+
+    /// - Parameters:
+    ///   - fields: the command's.
+    ///   - index: where the mask is. The values follow.
+    init(_ fields: TLVValue, from index: UInt8) throws(TLVError) {
+        mask = try fields[index]?.unsigned() ?? 0
+        values = try fields[index + 1]?.unsigned() ?? 0
+    }
+
+    func applied(to options: UInt8) -> UInt8 { options & ~mask | values & mask }
+}
+
 /// Level Control (application cluster specification, section 1.6): a light's brightness, from 1 to 254.
 public enum LevelControl {
     public static let id: ClusterID = 0x0008
@@ -234,22 +250,6 @@ public enum LevelControl {
     public static let onLevel = Attribute<UInt8?>(id, 0x0011)
     /// The level after a power cut, 0 for the lowest, or `nil` for the same as before.
     public static let startUpCurrentLevel = Attribute<UInt8?>(id, 0x4000)
-
-    /// What a command changes in ``options`` for itself.
-    struct OptionsChange {
-        var mask: UInt8
-        var values: UInt8
-
-        /// - Parameters:
-        ///   - fields: the command's.
-        ///   - index: where the mask is. The values follow.
-        init(_ fields: TLVValue, from index: UInt8) throws(TLVError) {
-            mask = try fields[index]?.unsigned() ?? 0
-            values = try fields[index + 1]?.unsigned() ?? 0
-        }
-
-        func applied(to options: UInt8) -> UInt8 { options & ~mask | values & mask }
-    }
 
     /// The fields that every movement shares.
     private static func fields(_ first: UInt8, _ transition: UInt16?) -> TLVValue {

@@ -65,6 +65,23 @@ func run() async throws {
     try check(try await values.next() == false, "which ends")
     try await light.invoke(OnOff.On(), endpoint: 1)
 
+    try await light.invoke(ColorControl.MoveToHueAndSaturation(hue: 85, saturation: 254), endpoint: 1)
+    try await Task.sleep(for: .milliseconds(200))
+    try check(try await light.read(ColorControl.currentHue, endpoint: 1) == 85, "change the color")
+    try check(try await light.read(ColorControl.colorMode, endpoint: 1) == .hueAndSaturation, "by its hue")
+    try await light.invoke(ColorControl.MoveToColor(x: 20000, y: 21000), endpoint: 1)
+    try await Task.sleep(for: .milliseconds(200))
+    try check(try await light.read(ColorControl.currentX, endpoint: 1) == 20000, "by a point")
+    try await light.invoke(ColorControl.StepColor(x: -1000, y: 0), endpoint: 1)
+    try await Task.sleep(for: .milliseconds(200))
+    try check(try await light.read(ColorControl.currentX, endpoint: 1) == 19000, "and back a step")
+    try await light.invoke(ColorControl.MoveToColorTemperature(mireds: 300), endpoint: 1)
+    try await light.invoke(ColorControl.MoveColorTemperature(.up, rate: 20), endpoint: 1)
+    try await Task.sleep(for: .seconds(1))
+    try await light.invoke(ColorControl.StopMoveStep(), endpoint: 1)
+    let mireds = try await light.read(ColorControl.colorTemperatureMireds, endpoint: 1)
+    try check((305..<350).contains(mireds), "by its warmth, and stop on the way")
+
     var starts = light.events(of: BasicInformation.StartUp.self, endpoint: 0).makeAsyncIterator()
     try check(
         try await starts.next()?.softwareVersion == light.read(BasicInformation.softwareVersion, endpoint: 0), "event")

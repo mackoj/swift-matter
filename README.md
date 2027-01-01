@@ -99,12 +99,27 @@ a second. Lights also turn off after a while when asked, and start after a power
 Lights and plugs can be put in groups. Messages to groups come to port 5540, over IPv6: a device on another port does not
 hear them.
 
+A `.colorTemperatureLight` makes whites and a `.colorLight` makes colors too. They come in the form that the controller
+chose, fades included, and turning them into what your LEDs need is up to you:
+
+```swift
+for await color in await device.colors(endpoint: 1) {
+    switch color {
+    case .hue(let hue, let saturation): lamp.show(hue: hue, saturation: saturation)
+    case .xy(let x, let y): lamp.show(x: x, y: y)
+    case .temperature(let mireds): lamp.show(mireds: mireds)
+    }
+}
+```
+
+The other way, `try await device.setColor(.temperature(mireds: 370), endpoint: 1)` tells the controllers.
+
 `MatterTestCredentials` identifies the device as a development one: controllers warn about it or refuse it. A product
 needs its own certificates.
 
 ### Your own clusters
 
-There are endpoints ready for lights, plugs, and temperature, humidity, contact and occupancy sensors. Anything else is
+There are endpoints ready for lights, white or in color, plugs, and temperature, humidity, contact and occupancy sensors. Anything else is
 described the same way, whether the cluster is in the specification or yours:
 
 ```swift
@@ -158,7 +173,7 @@ A device remembers its last 64 events, the most important ones longest. They are
 | Groupcast | No. It replaces the Groups cluster on the newest devices: a controller can't add those to a group, and gets `invalidInState`. |
 | Battery devices that sleep for long (ICD) | No. |
 | Certificate dates | Checked against each other, not against today: the library reads no clock. |
-| Lights | No colour, no effects, and no fade when they are only turned on or off. |
+| Lights | No color loops, no 16-bit hue, no effects, and no fade when they are only turned on or off. |
 | iOS, tvOS, visionOS | `MulticastDiscovery` and groups need the `com.apple.developer.networking.multicast` entitlement, which Apple grants on request. |
 
 ## Packages

@@ -43,6 +43,7 @@ fetch_sdk_sources() {
     git -C "$sdk_sources" sparse-checkout set --no-cone /SPECIFICATION_VERSION /scripts/tests/chipyaml/ \
         /scripts/tests/chiptest/ /src/app/zap-templates/zcl/data-model/chip/ \
         '/src/app/tests/suites/certification/Test_TC_OO_*' '/src/app/tests/suites/certification/Test_TC_LVL_*' \
+        '/src/app/tests/suites/certification/Test_TC_CC_*' \
         /src/app/tests/suites/certification/PICS.yaml /src/app/tests/suites/certification/ci-pics-values
     git -C "$sdk_sources" fetch --quiet --depth 1 --filter blob:none origin "$sdk_commit"
     git -C "$sdk_sources" checkout --quiet FETCH_HEAD
