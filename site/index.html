@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>swift-matter</title>
+<meta name="description" content="Matter, the smart-home protocol, in Swift: control devices or be one, on macOS, iOS and Linux.">
+<meta property="og:title" content="swift-matter">
+<meta property="og:description" content="Matter, the smart-home protocol, in Swift: control devices or be one, on macOS, iOS and Linux.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://mackoj.github.io/swift-matter/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+/* The layout of the swift-yaml and swift-jsonpath sites. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --ink: #141820;
+  --muted: #5a6372;
+  --rule: #dfe3ea;
+  --accent: #0b6e5f;
+  --accent-ink: #ffffff;
+  --key: #2b5f8a;
+  --string: #7a5a12;
+  --code-bg: #10141b;
+  --code-ink: #e4e8ef;
+  --code-muted: #7d8796;
+  --code-key: #7cc4e8;
+  --code-str: #e8c27a;
+  --code-kw: #ff8a6b;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --step--1: 0.875rem;
+  --step-0: 1.0625rem;
+  --step-1: 1.3rem;
+  --step-2: 1.75rem;
+  --step-3: clamp(2.1rem, 4vw, 2.8rem);
+  --step-4: clamp(2.6rem, 7vw, 4.6rem);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1015; --surface: #151a22; --ink: #e8ebf0; --muted: #9aa3b2; --rule: #262d38;
+    --accent: #5fd4bd; --accent-ink: #08201b; --key: #8cc4ee; --string: #e8c27a;
+    --code-bg: #090b0f; --code-ink: #e4e8ef; --code-muted: #6f7988;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1015; --surface: #151a22; --ink: #e8ebf0; --muted: #9aa3b2; --rule: #262d38;
+  --accent: #5fd4bd; --accent-ink: #08201b; --key: #8cc4ee; --string: #e8c27a;
+  --code-bg: #090b0f; --code-ink: #e4e8ef; --code-muted: #6f7988;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--step-0)/1.6 var(--body);
+}
+a { color: var(--accent); text-underline-offset: 0.2em; }
+a:focus-visible, .button:focus-visible { outline: 3px solid var(--key); outline-offset: 3px; border-radius: 4px; }
+code { font-family: var(--mono); font-size: 0.9em; }
+p code, li code, td code { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.05em 0.35em; }
+
+.wrap {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
+}
+
+/* Top bar */
+.bar { border-bottom: 1px solid var(--rule); }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 0.9rem; flex-wrap: wrap; }
+.brand { font: 700 1.15rem/1 var(--display); color: var(--ink); text-decoration: none; letter-spacing: -0.01em; }
+.brand span { color: var(--accent); }
+.bar nav { display: flex; gap: 1.25rem; flex-wrap: wrap; font-size: var(--step--1); }
+.bar nav a { color: var(--muted); text-decoration: none; }
+.bar nav a:hover { color: var(--ink); }
+
+/* Hero */
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4rem); align-items: center; padding-block: clamp(3rem, 8vw, 6rem) clamp(2.5rem, 6vw, 4.5rem); }
+.eyebrow { font: 500 var(--step--1)/1.2 var(--mono); color: var(--key); letter-spacing: 0.02em; margin: 0 0 1rem; }
+h1 { font: 800 var(--step-4)/1.02 var(--display); letter-spacing: -0.035em; margin: 0 0 1.25rem; text-wrap: balance; }
+h1 em { font-style: normal; color: var(--accent); }
+.lede { font-size: var(--step-1); line-height: 1.5; color: var(--muted); max-width: 34rem; margin: 0 0 2rem; }
+.actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.button { display: inline-flex; align-items: center; gap: 0.5rem; font: 600 1rem/1 var(--body); padding: 0.85rem 1.2rem; border-radius: 8px; text-decoration: none; border: 1px solid var(--rule); color: var(--ink); background: var(--surface); }
+.button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.button:hover { filter: brightness(1.05); }
+
+/* The code of the hero */
+.pair { display: grid; gap: 0; border-radius: 12px; overflow: hidden; background: var(--code-bg); color: var(--code-ink); box-shadow: 0 18px 50px -24px rgba(10, 14, 20, 0.55); min-width: 0; }
+.pane { min-width: 0; }
+.pane + .pane { border-top: 1px solid #222935; }
+.pane-label { display: flex; justify-content: space-between; font: 500 0.75rem/1 var(--mono); color: var(--code-muted); padding: 0.85rem 1.1rem 0; letter-spacing: 0.04em; text-transform: uppercase; }
+pre { margin: 0; padding: 0.75rem 1.1rem 1.1rem; overflow-x: auto; font: 400 0.875rem/1.65 var(--mono); tab-size: 4; }
+.k { color: var(--code-key); }
+.s { color: var(--code-str); }
+.kw { color: var(--code-kw); }
+.c { color: var(--code-muted); }
+
+/* Proof strip */
+.proof { border-block: 1px solid var(--rule); background: var(--surface); }
+.proof .wrap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem; padding-block: 1.6rem; }
+.proof div { min-width: 0; }
+.proof strong { display: block; font: 700 var(--step-2)/1.1 var(--display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.proof span { font-size: var(--step--1); color: var(--muted); }
+
+/* Sections */
+section.topic .wrap { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3.5rem); padding-block: clamp(3rem, 7vw, 5rem); }
+section.topic + section.topic .wrap { border-top: 1px solid var(--rule); }
+.key { font: 500 1rem/1.4 var(--mono); color: var(--key); margin: 0.6rem 0 0; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1.5rem); align-self: start; }
+h2 { font: 700 var(--step-3)/1.1 var(--display); letter-spacing: -0.025em; margin: 0 0 1rem; text-wrap: balance; max-width: 22ch; }
+.intro { color: var(--muted); max-width: 62ch; margin: 0 0 2rem; font-size: 1.1rem; }
+.points { list-style: none; padding: 0; margin: 0 0 2rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 2.5rem; }
+.points li { min-width: 0; padding-left: 1.1rem; position: relative; }
+.points li::before { content: "-"; position: absolute; left: 0; color: var(--accent); font-family: var(--mono); font-weight: 500; }
+.points h3 { font: 600 1.05rem/1.35 var(--body); margin: 0 0 0.3rem; }
+.points p { margin: 0; color: var(--muted); font-size: 0.98rem; }
+.code-block { background: var(--code-bg); color: var(--code-ink); border-radius: 10px; min-width: 0; }
+.code-block .pane-label { padding-top: 0.8rem; }
+.note { font-size: var(--step--1); color: var(--muted); margin: 0.9rem 0 0; max-width: 70ch; }
+
+
+.table-scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 34rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 0.75rem 1rem; border-bottom: 1px solid var(--rule); font-size: 0.95rem; }
+th { font: 600 var(--step--1)/1.2 var(--body); color: var(--muted); letter-spacing: 0.02em; }
+tr:last-child td { border-bottom: 0; }
+td.num { text-align: right; font-family: var(--mono); font-size: 0.9rem; }
+th.num { text-align: right; }
+
+/* Install */
+.install .wrap { padding-block: clamp(3rem, 7vw, 5rem); border-top: 1px solid var(--rule); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: start; }
+.copy-row { display: flex; justify-content: flex-end; padding: 0.6rem 0.8rem 0; }
+.copy { font: 500 0.75rem/1 var(--mono); color: var(--code-muted); background: transparent; border: 1px solid #2a3240; border-radius: 6px; padding: 0.4rem 0.6rem; cursor: pointer; }
+.copy:hover { color: var(--code-ink); }
+.copy:focus-visible { outline: 2px solid var(--code-key); outline-offset: 2px; }
+
+footer { border-top: 1px solid var(--rule); }
+footer .wrap { padding-block: 2rem calc(2rem + env(safe-area-inset-bottom, 0px)); display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; font-size: var(--step--1); color: var(--muted); }
+footer a { color: var(--muted); }
+
+@media (max-width: 900px) {
+  .hero .wrap, .install .wrap { grid-template-columns: minmax(0, 1fr); }
+  section.topic .wrap { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+  .key { position: static; }
+  .proof .wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .points { grid-template-columns: minmax(0, 1fr); }
+  .bar nav { gap: 0.9rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .button { transition: filter 120ms ease; }
+}
+.flow { list-style: none; margin: 0; padding: 1.1rem; display: grid; gap: 0.9rem; font: 400 0.875rem/1.5 var(--mono); }
+.flow li { border-left: 3px solid var(--code-key); padding-left: 0.9rem; min-width: 0; overflow-wrap: anywhere; }
+.flow li.back { border-left: 0; border-right: 3px solid var(--code-kw); padding: 0 0.9rem 0 0; text-align: right; }
+.flow b { display: block; font-weight: 500; }
+.flow small { color: var(--code-muted); font-size: 0.8125rem; }
+.warning { border: 1px solid var(--rule); border-left: 4px solid var(--accent); background: var(--surface); border-radius: 8px; padding: 1rem 1.2rem; margin: 0 0 2rem; max-width: 70ch; }
+.install .wrap > * { min-width: 0; }
+.proof a { color: inherit; }
+</style>
+</head>
+<body>
+<header class="bar"><div class="wrap">
+<a class="brand" href="./">swift<span>-</span>matter</a>
+<nav aria-label="Sections"><a href="#controller">Controller</a><a href="#device">Device</a><a href="#limits">Limits</a><a href="#install">Install</a><a href="https://github.com/mackoj/swift-matter">GitHub</a></nav>
+</div></header>
+<main>
+<section class="hero"><div class="wrap">
+<div>
+<p class="eyebrow">Matter · Swift 6.2+ · version 0</p>
+<h1>Matter for Swift, on <em>both ends</em>.</h1>
+<p class="lede">Write the controller that runs a smart home, or the device it talks to. The protocol itself is in Swift, without the C++ SDK, for Linux as well as Apple platforms.</p>
+<div class="actions"><a class="button primary" href="#install">Add to your package</a><a class="button" href="https://github.com/mackoj/swift-matter#readme">Read the guide</a></div>
+</div>
+<div class="pair"><div class="pane"><div class="pane-label"><span>The controller</span><span>your app</span></div>
+<pre tabindex="0"><span class="kw">let</span> light = <span class="kw">try</span> <span class="kw">await</span> controller.commission(
+    code: <span class="s">"34970112332"</span>, attestation: policy)
+
+<span class="kw">try</span> <span class="kw">await</span> light.invoke(OnOff.Toggle(), endpoint: 1)</pre></div><div class="pane"><div class="pane-label"><span>The device</span><span>your lamp</span></div>
+<pre tabindex="0"><span class="kw">for</span> <span class="kw">await</span> isOn <span class="kw">in</span> <span class="kw">await</span> device.values(
+    of: OnOff.onOff, endpoint: 1
+) {
+    lamp.isOn = isOn
+}</pre></div></div>
+</div></section>
+<div class="proof"><div class="wrap"><div><strong>66 scripts</strong><span>of the SDK’s certification tests pass against the device</span></div><div><strong>Both ways</strong><span>tested with the official SDK as controller and as device</span></div><div><strong>No Foundation</strong><span>on swift-crypto and SwiftNIO</span></div><div><strong>macOS, iOS, Linux</strong><span>from one code base</span></div></div></div>
+<section class="topic" id="controller"><div class="wrap">
+<p class="key">controller</p>
+<div>
+<h2>Find it, add it, follow it.</h2>
+<p class="intro">Commission a device with the digits or the QR code printed on it, then read it, command it and follow its changes.</p>
+<ul class="points">
+  <li><h3>Typed attributes and commands</h3><p><code>light.read(OnOff.onOff, endpoint: 1)</code> gives a <code>Bool</code>. Your own clusters are used in the same way.</p></li>
+  <li><h3>Changes as they happen</h3><p>Attributes and events arrive as async sequences, which reconnect after a lost connection.</p></li>
+  <li><h3>Shares devices</h3><p>A device used by another controller can join yours too, with the code that its pairing mode shows.</p></li>
+  <li><h3>Checks what is genuine</h3><p>You choose the certificates to trust. The library ships none.</p></li>
+</ul><div class="code-block"><div class="pane"><div class="pane-label"><span>Follow a light</span><span>Swift</span></div>
+<pre tabindex="0"><span class="kw">for</span> <span class="kw">try</span> <span class="kw">await</span> isOn <span class="kw">in</span> light.values(of: OnOff.onOff, endpoint: 1) {
+    print(<span class="s">"the light is"</span>, isOn ? <span class="s">"on"</span> : <span class="s">"off"</span>)
+}</pre></div></div>
+</div></div></section>
+<section class="topic" id="device"><div class="wrap">
+<p class="key">device</p>
+<div>
+<h2>Make your object a Matter device.</h2>
+<p class="intro">A program on Linux or a Mac becomes something that Matter controllers can find and use.</p>
+<ul class="points">
+  <li><h3>Ready-made endpoints</h3><p>Lights, plugs, and temperature, humidity, contact and occupancy sensors.</p></li>
+  <li><h3>Your own clusters</h3><p>Declare attributes, commands and events, whether the cluster is in the specification or yours.</p></li>
+  <li><h3>Remembers what happened</h3><p>The last 64 events are kept for controllers to read, and saved across restarts if you ask.</p></li>
+  <li><h3>Your storage</h3><p>Two functions, <code>load</code> and <code>save</code>, keep its state wherever you like.</p></li>
+</ul><div class="code-block"><div class="pane"><div class="pane-label"><span>A lamp and a sensor</span><span>Swift</span></div>
+<pre tabindex="0"><span class="kw">let</span> device = <span class="kw">try</span> <span class="kw">await</span> MatterDevice(
+    configuration: configuration,
+    endpoints: [.onOffLight(id: 1), .temperatureSensor(id: 2)],
+    attestation: MatterTestCredentials.deviceAttestation(),
+    transport: UDPTransport(port: UDPTransport.matterPort),
+    discovery: MulticastDiscovery(), storage: storage)
+<span class="kw">try</span> <span class="kw">await</span> device.start()
+
+<span class="kw">try</span> <span class="kw">await</span> device.set(TemperatureMeasurement.measuredValue, to: 2150, endpoint: 2)</pre></div></div>
+</div></div></section>
+<section class="topic" id="limits"><div class="wrap">
+<p class="key">limits</p>
+<div>
+<h2>Know this before you build on it.</h2>
+<p class="intro">It is a young library. These are the limits most likely to matter to you.</p>
+<p class="warning">Version 0: the API can change, no independent party has reviewed its security, and it is not certified. A product sold as Matter must be certified by the Connectivity Standards Alliance.</p>
+<ul class="points">
+  <li><h3>The device must be on the network</h3><p>There is no Bluetooth, Wi-Fi or Thread setup. Join the network first, or share the device from another controller.</p></li>
+  <li><h3>Not tried with store-bought devices</h3><p>Nor yet with Apple Home, Google Home or Home Assistant. It is tested with the SDK’s own programs.</p></li>
+  <li><h3>Not there yet</h3><p>Group messages, TCP, over-the-air updates, bridges, and battery devices that sleep for long.</p></li>
+  <li><h3>iOS, tvOS and visionOS</h3><p>Discovery needs Apple’s multicast entitlement, granted on request.</p></li>
+</ul>
+</div></div></section>
+<section class="install" id="install"><div class="wrap">
+<div>
+<h2>Add it to your package.</h2>
+<p class="intro">Swift 6.2 or later, on macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1 and Linux. MIT licensed.</p>
+</div>
+<div class="code-block">
+<div class="copy-row"><button class="copy" type="button">Copy</button></div>
+<pre tabindex="0" id="snippet"><span class="c">// Package.swift, in dependencies</span>
+.package(
+    url: <span class="s">"https://github.com/mackoj/swift-matter"</span>,
+    from: <span class="s">"0.2.0"</span>)
+
+<span class="c">// and in your target</span>
+.product(name: <span class="s">"Matter"</span>, package: <span class="s">"swift-matter"</span>),
+.product(name: <span class="s">"MatterNIO"</span>, package: <span class="s">"swift-matter"</span>)</pre>
+</div>
+</div></section>
+</main>
+<footer><div class="wrap"><span>swift-matter is open source under the <a href="https://github.com/mackoj/swift-matter/blob/main/LICENSE">MIT license</a>.</span><span>Built on <a href="https://mackoj.github.io/swift-spake2plus/">swift-spake2plus</a> and <a href="https://mackoj.github.io/swift-mdns/">swift-mdns</a></span></div></footer>
+<script>
+const button = document.querySelector(".copy");
+button.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(document.getElementById("snippet").textContent); button.textContent = "Copied"; }
+  catch { button.textContent = "Select and copy"; }
+  setTimeout(() => { button.textContent = "Copy"; }, 2000);
+});
+</script>
+</body>
+</html>
