@@ -67,23 +67,23 @@ public struct AttestationPolicy: Hashable, Sendable {
     }
 
     /// The checks of section 6.2.3.1.
-    func verify(_ evidence: Evidence) throws(MatterError) {
+    func verify(_ evidence: Evidence) throws(CommissioningError) {
         if allowsUnverifiedDevices { return }
-        func check(_ condition: Bool, _ reason: String) throws(MatterError) {
-            if !condition { throw .attestationFailed(reason) }
+        func check(_ condition: Bool, _ reason: String) throws(CommissioningError) {
+            if !condition { throw .notGenuine(reason) }
         }
         guard let device = X509Certificate(der: evidence.certificate),
             let intermediate = X509Certificate(der: evidence.intermediate)
-        else { throw .attestationFailed("unreadable certificate") }
+        else { throw .notGenuine("unreadable certificate") }
 
         try check(device.isWellFormed(as: .device), "malformed device certificate")
         try check(intermediate.isWellFormed(as: .intermediate), "malformed intermediate certificate")
         try check(device.isSigned(by: intermediate), "the device certificate is not signed by its intermediate")
         let root = trustedAuthorities.lazy.compactMap { X509Certificate(der: $0) }
             .first { intermediate.isSigned(by: $0) }
-        guard let root else { throw .attestationFailed("no trusted authority signed the intermediate certificate") }
+        guard let root else { throw .notGenuine("no trusted authority signed the intermediate certificate") }
         guard let vendorID = device.vendorID, let productID = device.productID else {
-            throw .attestationFailed("the device certificate names no product")
+            throw .notGenuine("the device certificate names no product")
         }
         try check(
             intermediate.vendorID == vendorID
@@ -98,11 +98,11 @@ public struct AttestationPolicy: Hashable, Sendable {
 
         guard let elements = try? TLVValue(decoding: evidence.elements), let message = try? elements[1]?.octets(),
             let declaration = CertificationDeclaration(message: message)
-        else { throw .attestationFailed("unreadable certification declaration") }
+        else { throw .notGenuine("unreadable certification declaration") }
         try check((try? elements[2]?.octets()) == evidence.nonce, "wrong nonce")
         let signer = declarationSigners.lazy.compactMap { X509Certificate(der: $0) }
             .first { $0.subjectKeyIdentifier == declaration.signerKeyIdentifier }
-        guard let signer else { throw .attestationFailed("unknown signer of the certification declaration") }
+        guard let signer else { throw .notGenuine("unknown signer of the certification declaration") }
         try check(
             SigningKey.isValid(
                 derSignature: declaration.signature, of: declaration.content, by: signer.publicKey),

@@ -40,6 +40,7 @@ public struct TLVElement: Hashable, Sendable {
 }
 
 /// Why bytes or a value can't be read.
+@nonexhaustive
 public enum TLVError: Error, Hashable, Sendable {
     case truncated
     /// A reserved element type, text that is not UTF-8, or a length no buffer can hold.

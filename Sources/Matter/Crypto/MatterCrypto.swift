@@ -84,14 +84,14 @@ struct AESCCM: Sendable {
 
     /// Flags (a two-byte length field), nonce, and a zero counter.
     private func counter(_ nonce: [UInt8]) throws -> AES._CTR.Nonce {
-        guard nonce.count == Self.nonceCount else { throw MatterError.protocolViolation("wrong nonce") }
+        guard nonce.count == Self.nonceCount else { throw ProtocolError.violation("wrong nonce") }
         return try AES._CTR.Nonce(nonceBytes: [1] + nonce + [0, 0])
     }
 
     private func mac(_ message: [UInt8], nonce: [UInt8], data: [UInt8]) throws -> [UInt8] {
         // The lengths CCM can write with a 13-byte nonce.
         guard message.count <= 0xffff, data.count < 0xff00 else {
-            throw MatterError.protocolViolation("message too large")
+            throw ProtocolError.tooLarge
         }
         let flags: UInt8 = (data.isEmpty ? 0 : 0x40) | UInt8((Self.tagCount - 2) / 2) << 3 | 1
         var blocks = [flags] + nonce + UInt16(message.count).bigEndianBytes

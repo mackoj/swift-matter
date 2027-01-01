@@ -15,7 +15,7 @@ public struct PasscodeVerifier: Hashable, Sendable {
     public init(passcode: Passcode, salt: [UInt8]? = nil, iterations: UInt32 = 1000) throws {
         let salt = salt ?? randomBytes(32)
         guard Self.isValid(salt: salt, iterations: iterations) else {
-            throw MatterError.invalidSetupCode
+            throw ProtocolError.violation("key derivation parameters out of range")
         }
         record = try Self.secret(passcode: passcode, salt: salt, iterations: iterations).verifierRecord()
         self.salt = salt
@@ -25,7 +25,7 @@ public struct PasscodeVerifier: Hashable, Sendable {
     /// Reads the form an administrator sends in OpenCommissioningWindow: `w0 ‖ L`, 97 bytes.
     init(serialized: [UInt8], salt: [UInt8], iterations: UInt32) throws {
         guard serialized.count == 97, Self.isValid(salt: salt, iterations: iterations) else {
-            throw MatterError.invalidSetupCode
+            throw ProtocolError.violation("key derivation parameters out of range")
         }
         record = try SPAKE2Plus.VerifierRecord(w0: Array(serialized[..<32]), l: Array(serialized[32...]))
         self.salt = salt
@@ -68,14 +68,14 @@ enum PASE {
             let response = try await layer.expect(exchange, .pbkdfParamResponse, timeout: timeout)
             let reply = try TLVValue(decoding: response)
             guard try reply.field(1).octets() == random else {
-                throw MatterError.protocolViolation("the response is for another request")
+                throw ProtocolError.violation("the response is for another request")
             }
             let peerID = try reply.field(3).unsigned(UInt16.self)
             let derivation = try reply.field(4)
             let iterations = try derivation.field(1).unsigned(UInt32.self)
             let salt = try derivation.field(2).octets()
             guard PasscodeVerifier.isValid(salt: salt, iterations: iterations) else {
-                throw MatterError.protocolViolation("key derivation parameters out of range")
+                throw ProtocolError.violation("key derivation parameters out of range")
             }
 
             let prover = try SPAKE2Plus.Prover(
@@ -93,12 +93,12 @@ enum PASE {
                     derived: MatterCrypto.hkdf(result.sharedKey, salt: [], info: "SessionKeys", count: 48))
             } catch SPAKE2Plus.Failure.confirmationFailed {
                 try await layer.send(exchange, .statusReport, StatusReport.invalidParameter.encoded)
-                throw MatterError.wrongPasscode
+                throw CommissioningError.wrongPasscode
             }
             try await layer.send(exchange, .pake3, TLVValue.fields([1: .bytes(confirmation)]).encoded())
             let status = try await layer.expect(exchange, .statusReport, timeout: timeout)
             guard StatusReport(status) == .established else {
-                throw MatterError.sessionRefused(code: StatusReport(status)?.code ?? .max)
+                throw ProtocolError.sessionRefused(code: StatusReport(status)?.code ?? .max)
             }
             await layer.add(
                 SecureSession(
@@ -124,7 +124,7 @@ enum PASE {
             let random = try tlv.field(1).octets(count: 32)
             let peerID = try tlv.field(2).unsigned(UInt16.self)
             guard try tlv.field(3).unsigned(UInt16.self) == 0 else {
-                throw MatterError.protocolViolation("unknown passcode identifier")
+                throw ProtocolError.violation("unknown passcode identifier")
             }
             let knowsParameters = try tlv.field(4).boolean()
             let response = TLVValue.fields([
@@ -148,9 +148,9 @@ enum PASE {
                 shared = MatterCrypto.hkdf(
                     try reply.verify(pake3.field(1).octets()), salt: [], info: "SessionKeys", count: 48)
             } catch SPAKE2Plus.Failure.confirmationFailed {
-                throw MatterError.wrongPasscode
+                throw CommissioningError.wrongPasscode
             }
-            guard let address = await layer.address(of: exchange.session) else { throw MatterError.closed }
+            guard let address = await layer.address(of: exchange.session) else { throw ProtocolError.closed }
             // Ready before the peer learns that it is.
             await layer.add(
                 SecureSession(
@@ -162,7 +162,7 @@ enum PASE {
             return localID
         } catch {
             await layer.release(sessionID: localID)
-            if case MatterError.sessionRefused = error { throw error }
+            if case ProtocolError.sessionRefused = error { throw error }
             try? await layer.send(exchange, .statusReport, StatusReport.invalidParameter.encoded)
             throw error
         }

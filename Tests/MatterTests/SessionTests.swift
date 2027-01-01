@@ -121,7 +121,7 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
     @Test func wrongPasscodeIsRefused() async throws {
         let pair = await Pair()
         await pair.serve(verifier: try PasscodeVerifier(passcode: Passcode(20_202_021)))
-        await #expect(throws: MatterError.wrongPasscode) {
+        await #expect(throws: CommissioningError.wrongPasscode) {
             try await PASE.initiate(to: pair.serverAddress, passcode: Passcode(20_202_022), on: pair.client)
         }
     }
@@ -150,10 +150,10 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
         await pair.serve(fabrics: [device])
 
         // Then
-        await #expect(throws: MatterError.sessionRefused(code: 1)) {
+        await #expect(throws: ProtocolError.sessionRefused(code: 1)) {
             try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: stranger, on: pair.client)
         }
-        await #expect(throws: MatterError.sessionRefused(code: 1)) {
+        await #expect(throws: ProtocolError.sessionRefused(code: 1)) {
             try await CASE.initiate(to: 201, at: pair.serverAddress, fabric: controller, on: pair.client)
         }
     }
@@ -326,7 +326,7 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
         }
 
         // Then
-        await #expect(throws: MatterError.self) {
+        await #expect(throws: ProtocolError.self) {
             try await CASE.initiate(to: 200, at: pair.serverAddress, fabric: controller, on: pair.client)
         }
         // The next attempt is a full handshake.
@@ -388,7 +388,7 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
         await pair.network.setDelivery { _ in .lost }
 
         // Then
-        await #expect(throws: MatterError.timeout) { try await pair.echo([1], on: session) }
+        await #expect(throws: ProtocolError.timeout) { try await pair.echo([1], on: session) }
     }
 
     @Test func closingTellsThePeer() async throws {
@@ -404,6 +404,6 @@ private func makeFabrics(tags: [UInt32] = []) throws -> (controller: Fabric, dev
 
         // Then
         while await pair.server.isOpen(peerID) { try await Task.sleep(for: .milliseconds(5)) }
-        await #expect(throws: MatterError.closed) { try await pair.echo([1], on: session) }
+        await #expect(throws: ProtocolError.closed) { try await pair.echo([1], on: session) }
     }
 }

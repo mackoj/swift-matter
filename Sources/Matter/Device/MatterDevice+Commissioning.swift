@@ -1,5 +1,5 @@
 /// The status codes of Operational Credentials (section 11.18.4.4).
-private enum CredentialStatus: UInt8 {
+enum CredentialStatus: UInt8 {
     case ok = 0
     case invalidPublicKey = 1
     case invalidNodeID = 2
@@ -13,7 +13,7 @@ private enum CredentialStatus: UInt8 {
 }
 
 /// The error codes of General Commissioning (section 11.10.5.1).
-private enum CommissioningError: UInt8 {
+enum CommissioningCode: UInt8 {
     case ok = 0
     case valueOutsideRange = 1
     case invalidAuthentication = 2
@@ -292,19 +292,19 @@ extension MatterDevice {
         let isCommissioning = await layer.session(context.session)?.peer == .commissioning
         if let failSafe {
             guard isCommissioning || failSafe.fabric == context.fabric else {
-                return CommissioningError.busyWithOtherAdministrator.tlv
+                return CommissioningCode.busyWithOtherAdministrator.tlv
             }
         } else if window != nil, !isCommissioning {
             // The window is for the newcomer.
-            return CommissioningError.busyWithOtherAdministrator.tlv
+            return CommissioningCode.busyWithOtherAdministrator.tlv
         }
         guard seconds > 0 else {
             await abandonCommissioning(context)
-            return CommissioningError.ok.tlv
+            return CommissioningCode.ok.tlv
         }
         startFailSafe(seconds: seconds, fabric: context.fabric)
         setBreadcrumb(breadcrumb)
-        return CommissioningError.ok.tlv
+        return CommissioningCode.ok.tlv
     }
 
     /// Arms the fail-safe, or gives the one that is armed more time.
@@ -360,26 +360,26 @@ extension MatterDevice {
     fileprivate func setRegulatoryConfiguration(_ fields: TLVValue) throws -> TLVValue {
         let configuration = try fields.field(0).unsigned(UInt8.self)
         let country = try fields.field(1).text()
-        guard failSafe != nil else { return CommissioningError.noFailSafe.tlv }
-        guard configuration <= 2 else { return CommissioningError.valueOutsideRange.tlv }
+        guard failSafe != nil else { return CommissioningCode.noFailSafe.tlv }
+        guard configuration <= 2 else { return CommissioningCode.valueOutsideRange.tlv }
         guard country.utf8.count == 2 else { throw InteractionStatus.constraintError }
         setValue(configuration.tlv, at: AttributePath(endpoint: 0, cluster: 0x0030, attribute: 0x0002))
         setValue(country.tlv, at: AttributePath(BasicInformation.location, endpoint: 0))
         setBreadcrumb(try fields.field(2))
-        return CommissioningError.ok.tlv
+        return CommissioningCode.ok.tlv
     }
 
     fileprivate func completeCommissioning(_ context: CommandContext) async throws -> TLVValue {
-        guard let failSafe else { return CommissioningError.noFailSafe.tlv }
+        guard let failSafe else { return CommissioningCode.noFailSafe.tlv }
         guard case .node(_, let fabric, _)? = await layer.session(context.session)?.peer, fabric == failSafe.fabric
-        else { return CommissioningError.invalidAuthentication.tlv }
+        else { return CommissioningCode.invalidAuthentication.tlv }
         failSafe.timer?.cancel()
         self.failSafe = nil
         setBreadcrumb(.uint(0))
         try await save()
         await closeWindow()
         await layer.closeSessions { $0 == .commissioning }
-        return CommissioningError.ok.tlv
+        return CommissioningCode.ok.tlv
     }
 
     // Administrator Commissioning
@@ -428,7 +428,7 @@ extension MatterDevice {
 
     /// Signs elements with the attestation key, for this session only.
     fileprivate func attest(_ elements: TLVValue, _ context: CommandContext) async throws -> TLVValue {
-        guard let session = await layer.session(context.session) else { throw MatterError.closed }
+        guard let session = await layer.session(context.session) else { throw ProtocolError.closed }
         let bytes = elements.encoded()
         let signature = try await attestation.sign(bytes + session.attestationChallenge)
         return .fields([0: .bytes(bytes), 1: .bytes(signature)])

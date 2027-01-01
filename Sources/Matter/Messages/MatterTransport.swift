@@ -63,6 +63,7 @@ public struct CommissionableNode: Hashable, Sendable {
 }
 
 /// What a node says about itself on the local network (section 4.3).
+@nonexhaustive
 public enum MatterAdvertisement: Hashable, Sendable {
     /// Under `_matterc._udp`: the node waits for a commissioner.
     ///

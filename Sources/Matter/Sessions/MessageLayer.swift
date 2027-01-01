@@ -30,7 +30,7 @@ actor MessageLayer {
         var owed: (counter: UInt32, timer: Task<Void, Never>)?
         /// The sent message that waits for an acknowledgement.
         var pending: (counter: UInt32, retransmission: Task<Void, Never>)?
-        var failure: MatterError?
+        var failure: ProtocolError?
         var isClosing = false
         var endsSession = false
     }
@@ -241,7 +241,7 @@ actor MessageLayer {
     /// Forgets the session with the exchange, once the peer has the answer.
     func endSession(after exchange: Exchange) { exchanges[exchange]?.endsSession = true }
 
-    private func remove(_ exchange: Exchange, failure: MatterError) {
+    private func remove(_ exchange: Exchange, failure: ProtocolError) {
         guard let state = exchanges.removeValue(forKey: exchange) else { return }
         if state.endsSession, case .secure(let id) = exchange.session { forgetSession(id) }
         state.owed?.timer.cancel()
@@ -258,7 +258,7 @@ actor MessageLayer {
     func send(
         _ exchange: Exchange, protocolID: UInt16, opcode: UInt8, payload: [UInt8], isReliable: Bool = true
     ) async throws {
-        guard let state = exchanges[exchange] else { throw MatterError.closed }
+        guard let state = exchanges[exchange] else { throw ProtocolError.closed }
         if let failure = state.failure { throw failure }
         state.owed?.timer.cancel()
         exchanges[exchange]?.owed = nil
@@ -284,7 +284,7 @@ actor MessageLayer {
 
     /// The next message of the exchange.
     func receive(_ exchange: Exchange, timeout: Duration) async throws -> Message {
-        guard var state = exchanges[exchange] else { throw MatterError.closed }
+        guard var state = exchanges[exchange] else { throw ProtocolError.closed }
         // Only this library receives, one message at a time: a second wait would take the first one's place.
         assert(state.waiter == nil, "one receive at a time")
         if !state.inbox.isEmpty {
@@ -299,7 +299,7 @@ actor MessageLayer {
             try await withCheckedThrowingContinuation { continuation in
                 let timer = Task { [weak self] in
                     do { try await Task.sleep(for: timeout) } catch { return }
-                    await self?.endWait(exchange, id: id, error: MatterError.timeout)
+                    await self?.endWait(exchange, id: id, error: ProtocolError.timeout)
                 }
                 exchanges[exchange]?.waiter = Waiter(id: id, continuation: continuation, timer: timer)
                 if Task.isCancelled { endWait(exchange, id: id, error: CancellationError()) }
@@ -345,7 +345,7 @@ actor MessageLayer {
         } else {
             exchanges[exchange]?.pending = nil
             exchanges[exchange]?.failure = .timeout
-            if let waiter = state.waiter { endWait(exchange, id: waiter.id, error: MatterError.timeout) }
+            if let waiter = state.waiter { endWait(exchange, id: waiter.id, error: ProtocolError.timeout) }
         }
     }
 
@@ -364,7 +364,8 @@ actor MessageLayer {
 
     // MARK: Datagrams
 
-    private func seal(_ message: Message, on key: SessionKey) throws(MatterError) -> (bytes: [UInt8], counter: UInt32) {
+    private func seal(_ message: Message, on key: SessionKey) throws(ProtocolError) -> (bytes: [UInt8], counter: UInt32)
+    {
         switch key {
         case .secure(let id):
             guard var session = sessions[id] else { throw .closed }
@@ -566,8 +567,8 @@ extension MessageLayer {
         let message = try await receive(exchange, timeout: timeout)
         if opcodes.contains(where: message.isSecureChannel) { return message }
         if message.isSecureChannel(.statusReport), let report = StatusReport(message.payload) {
-            throw MatterError.sessionRefused(code: report.code)
+            throw ProtocolError.sessionRefused(code: report.code)
         }
-        throw MatterError.protocolViolation("unexpected handshake message")
+        throw ProtocolError.violation("unexpected handshake message")
     }
 }

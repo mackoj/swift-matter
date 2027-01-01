@@ -181,13 +181,13 @@ import Testing
 
         // Then
         for forged in [otherProduct, otherSession, selfSigned, replayed] {
-            #expect(throws: MatterError.self) { try policy.verify(forged) }
+            #expect(throws: CommissioningError.self) { try policy.verify(forged) }
         }
         let genuine = try await evidence()
-        #expect(throws: MatterError.self) {
+        #expect(throws: CommissioningError.self) {
             try AttestationPolicy(trustedAuthorities: [], declarationSigners: policy.declarationSigners).verify(genuine)
         }
-        #expect(throws: MatterError.self) {
+        #expect(throws: CommissioningError.self) {
             try AttestationPolicy(trustedAuthorities: policy.trustedAuthorities, declarationSigners: []).verify(genuine)
         }
     }

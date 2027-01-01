@@ -28,7 +28,7 @@ enum CASE {
         /// Decrypts and checks what the peer sent.
         init(sealed: [UInt8], key: [UInt8], nonce: String, ownKey: [UInt8], peerKey: [UInt8], fabric: Fabric) throws {
             guard let plain = try AESCCM(key: key).open(sealed, nonce: Array(nonce.utf8), authenticating: []) else {
-                throw MatterError.protocolViolation("the handshake does not decrypt")
+                throw ProtocolError.violation("the handshake does not decrypt")
             }
             let tlv = try TLVValue(decoding: plain)
             certificate = try MatterCertificate(encoded: tlv.field(1).octets())
@@ -139,7 +139,7 @@ enum CASE {
             try await layer.send(exchange, .sigma3, sigma3)
             let status = try await layer.expect(exchange, .statusReport, timeout: timeout)
             guard StatusReport(status) == .established else {
-                throw MatterError.sessionRefused(code: StatusReport(status)?.code ?? .max)
+                throw ProtocolError.sessionRefused(code: StatusReport(status)?.code ?? .max)
             }
             let keys = MatterCrypto.hkdf(
                 secret, salt: identityKey + MatterCrypto.sha256(sigma1, sigma2, sigma3), info: "SessionKeys", count: 48)
@@ -155,7 +155,7 @@ enum CASE {
             return localID
         } catch {
             // Silence says nothing of what the peer remembers. Any other failure makes the next attempt a full handshake.
-            if let resumption, error as? MatterError != .timeout { await layer.forget(resumption) }
+            if let resumption, error as? ProtocolError != .timeout { await layer.forget(resumption) }
             await layer.release(sessionID: localID)
             await layer.close(exchange)
             throw error
@@ -173,7 +173,7 @@ enum CASE {
             next.id = try answer.field(1).octets(count: 16)
             guard
                 resumption.isValid(try answer.field(2).octets(count: 16), of: .answer, random: random, id: next.id)
-            else { throw MatterError.protocolViolation("the peer does not know the session it resumes") }
+            else { throw ProtocolError.violation("the peer does not know the session it resumes") }
             session = SecureSession(
                 localID: localID, peerID: try answer.field(3).unsigned(), peer: resumption.peer(on: fabric),
                 localNode: fabric.nodeID, keys: resumption.sessionKeys(random: random), isInitiator: true,
@@ -198,7 +198,7 @@ enum CASE {
             let destination = try tlv.field(3).octets(count: 32)
             let peerKey = try tlv.field(4).octets(count: 65)
             guard (tlv[6] == nil) == (tlv[7] == nil) else {
-                throw MatterError.protocolViolation("a resumption identifier without its proof, or the reverse")
+                throw ProtocolError.violation("a resumption identifier without its proof, or the reverse")
             }
             if let id = try tlv[6]?.octets(count: 16), let proof = try tlv[7]?.octets(count: 16),
                 let resumption = await layer.takeResumption(id: id, random: random, proof: proof),
@@ -216,7 +216,7 @@ enum CASE {
             guard let fabric = match else {
                 await layer.release(sessionID: localID)
                 try await layer.send(exchange, .statusReport, StatusReport.noSharedRoot.encoded)
-                throw MatterError.sessionRefused(code: StatusReport.noSharedRoot.code)
+                throw ProtocolError.sessionRefused(code: StatusReport.noSharedRoot.code)
             }
 
             let ephemeral = P256.KeyAgreement.PrivateKey()
@@ -243,7 +243,7 @@ enum CASE {
                 ownKey: ownKey, peerKey: peerKey, fabric: fabric)
             let keys = MatterCrypto.hkdf(
                 secret, salt: identityKey + MatterCrypto.sha256(sigma1, sigma2, sigma3), info: "SessionKeys", count: 48)
-            guard let address = await layer.address(of: exchange.session) else { throw MatterError.closed }
+            guard let address = await layer.address(of: exchange.session) else { throw ProtocolError.closed }
             // Ready before the peer learns that it is.
             await layer.add(
                 SecureSession(
@@ -255,7 +255,7 @@ enum CASE {
             return localID
         } catch {
             await layer.release(sessionID: localID)
-            if case MatterError.sessionRefused = error { throw error }
+            if case ProtocolError.sessionRefused = error { throw error }
             try? await layer.send(exchange, .statusReport, StatusReport.invalidParameter.encoded)
             throw error
         }
@@ -266,7 +266,7 @@ enum CASE {
         _ resumption: Resumption, random: [UInt8], peerID: UInt16, parameters: SessionParameters, exchange: Exchange,
         localID: UInt16, fabric: Fabric, on layer: MessageLayer
     ) async throws {
-        guard let address = await layer.address(of: exchange.session) else { throw MatterError.closed }
+        guard let address = await layer.address(of: exchange.session) else { throw ProtocolError.closed }
         var next = resumption
         next.id = randomBytes(16)
         let answer = TLVValue.fields([
@@ -283,7 +283,7 @@ enum CASE {
         do {
             try await layer.send(exchange, .sigma2Resume, answer.encoded())
             let status = StatusReport(try await layer.expect(exchange, .statusReport, timeout: timeout))
-            guard status == .established else { throw MatterError.sessionRefused(code: status?.code ?? .max) }
+            guard status == .established else { throw ProtocolError.sessionRefused(code: status?.code ?? .max) }
         } catch {
             await layer.closeSession(localID)
             throw error

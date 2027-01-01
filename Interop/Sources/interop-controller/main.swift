@@ -99,7 +99,7 @@ func run() async throws {
     do {
         _ = try await light.read(OnOff.onOff, endpoint: 99)
         throw Failure(step: "refusal")
-    } catch MatterError.status(.unsupportedEndpoint, _) { print("ok refusal") }
+    } catch NodeError.refused(.unsupportedEndpoint, _) { print("ok refusal") }
 
     // The list of who may do what, with an entry added.
     let list = AccessControl.list

@@ -21,6 +21,13 @@
   `SetupPayload.init` and `DeviceConfiguration.setupPayload`, now a property, don't throw anymore.
   `SetupPayload.discriminator` is `nil` for a code made of digits, and `matches(_:)` finds its device.
 - **Breaking:** `DeviceConfiguration.init` throws for a name or a serial number that is too long, and takes the versions.
+- **Breaking:** each operation has its own errors. `commission` throws a `CommissioningError`, which tells a wrong code from
+  an absent device or one that is in too many fabrics. What a `MatterNode` does throws a `NodeError`, where `.noAnswer` may
+  have been carried out and `.unreachable` was not. A setup code throws a `SetupCodeError`, and groups a `GroupError`.
+  `MatterError` keeps certificates, stored states and what a device's own command refuses.
+- **Breaking:** the public enums that can gain a case are `@nonexhaustive`: a `switch` needs `@unknown default`.
+- A wrong passcode is told within seconds, instead of "not found" after 45. Cancelling a read or an addition ends it at
+  once, and so does `stop()`.
 - Swift 6.2.3 or later.
 
 Fixed: a command or a write too large for a message stopped the program. It throws `MatterError.protocolViolation`.

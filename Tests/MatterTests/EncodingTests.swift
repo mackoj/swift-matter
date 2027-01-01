@@ -102,11 +102,14 @@ import Testing
         #expect(read == payload)
     }
 
-    @Test(arguments: [
-        "", "MT:", "MT:-24J042C00KA0648G0!", "34970112333", "3497011233", "3497011233a", "٣٤٩٧٠١١٢٣٣٢", "MT:00000",
-        "00000000000",
-    ]) func refusesABadCode(_ code: String) {
-        #expect(throws: MatterError.invalidSetupCode) { try SetupPayload(code: code) }
+    @Test(
+        arguments: [
+            ("", .unreadable), ("MT:", .unreadable), ("MT:-24J042C00KA0648G0!", .unreadable), ("MT:00000", .unreadable),
+            ("34970112333", .wrongDigit), ("3497011233", .unreadable), ("3497011233a", .unreadable),
+            ("٣٤٩٧٠١١٢٣٣٢", .unreadable), ("00000000000", .wrongDigit),
+        ] as [(String, SetupCodeError)]) func refusesABadCode(_ code: String, error: SetupCodeError)
+    {
+        #expect(throws: error) { try SetupPayload(code: code) }
     }
 
     // From the SDK's `src/setup_payload/tests`: `TestManualCode.cpp`, which computes the check digits, `TestQRCode.cpp`
@@ -173,7 +176,7 @@ import Testing
         #expect(try SetupPayload(code: "MT:M5L90MP500K64J00000") == payload)
         // Another alphabet, another length, and several payloads in one code.
         for code in ["MT:M5L90MP500K64J0000 ", "MT:M5L90MP500K64J0000", "MT:M5L90MP500K64J00000*M5L90U.D010K4J00000"] {
-            #expect(throws: MatterError.invalidSetupCode) { try SetupPayload(code: code) }
+            #expect(throws: SetupCodeError.unreadable) { try SetupPayload(code: code) }
         }
     }
 
@@ -183,19 +186,19 @@ import Testing
             for digit in "0123456789" where digit != digits[index] {
                 var wrong = digits
                 wrong[index] = digit
-                #expect(throws: MatterError.invalidSetupCode) { try SetupPayload(code: String(wrong)) }
+                #expect(throws: SetupCodeError.wrongDigit) { try SetupPayload(code: String(wrong)) }
             }
         }
     }
 
     @Test func aDiscriminatorHas12Bits() throws {
         #expect(try Discriminator(4095).rawValue == 4095)
-        #expect(throws: MatterError.invalidSetupCode) { try Discriminator(4096) }
+        #expect(throws: SetupCodeError.discriminatorTooLarge) { try Discriminator(4096) }
     }
 
     @Test func refusesTrivialPasscodes() {
         for passcode in [0, 11_111_111, 99_999_999, 12_345_678, 87_654_321, 100_000_000] as [UInt32] {
-            #expect(throws: MatterError.invalidSetupCode) { try Passcode(passcode) }
+            #expect(throws: SetupCodeError.forbiddenPasscode) { try Passcode(passcode) }
         }
     }
 }

@@ -55,7 +55,9 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
     do {
         try await body()
         return .success
-    } catch MatterError.status(let status, _) { return status } catch { return nil }
+    } catch NodeError.refused(let status, _) { return status } catch MatterError.status(let status, _) {
+        return status
+    } catch { return nil }
 }
 
 @Suite(.serialized, .timeLimit(.minutes(2))) struct EndToEndTests {
@@ -94,7 +96,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         let fields = TLVValue.fields([0: .bytes([UInt8](repeating: 0, count: 70_000))])
 
         // Then
-        await #expect(throws: MatterError.protocolViolation("message too large")) {
+        await #expect(throws: NodeError.tooLarge) {
             try await light.invoke(CommandPath(endpoint: 1, cluster: OnOff.id, command: 0x00), fields: fields)
         }
         #expect(try await light.read(OnOff.onOff, endpoint: 1) == false)
@@ -294,7 +296,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         #expect(
             await status { _ = try await light.invoke(window, fields: .structure([])) } == .needsTimedInteraction)
         // No window is open.
-        await #expect(throws: MatterError.status(.failure, clusterCode: 4)) {
+        await #expect(throws: NodeError.refused(.failure, clusterCode: 4)) {
             try await light.invoke(window, fields: .structure([]), isTimed: true)
         }
     }
@@ -334,7 +336,7 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         // When
         let distrustful = AttestationPolicy(trustedAuthorities: [], declarationSigners: [])
         await #expect(
-            throws: MatterError.attestationFailed("no trusted authority signed the intermediate certificate")
+            throws: CommissioningError.notGenuine("no trusted authority signed the intermediate certificate")
         ) { try await controller.commission(code: try code(), attestation: distrustful) }
 
         // Then

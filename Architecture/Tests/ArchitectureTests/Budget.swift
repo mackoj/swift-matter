@@ -8,6 +8,12 @@ enum Budget {
         "MatterTesting": ["Matter"],
     ]
 
+    /// The enums whose cases are all there will ever be, for they are the values of a field of the protocol.
+    static let closedEnums: Set<String> = [
+        "AccessPrivilege", "EventPriority", "TLVTag", "TLVValue", "SetupPayload.Flow", "ColorControl.Mode",
+        "ColorControl.HueDirection", "ColorControl.Movement", "ColorControl.Direction", "LevelControl.Direction",
+    ]
+
     /// The modules whose types may appear in a public signature.
     static let publicImports: Set<String> = ["Matter"]
 

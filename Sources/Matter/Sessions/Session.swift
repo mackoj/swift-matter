@@ -130,7 +130,7 @@ struct SecureSession: Sendable {
     /// The node identifier that goes in the nonce of messages from the peer.
     private var peerNode: NodeID { if case .node(let id, _, _) = peer { id } else { 0 } }
 
-    mutating func seal(_ message: Message) throws(MatterError) -> (bytes: [UInt8], counter: UInt32) {
+    mutating func seal(_ message: Message) throws(ProtocolError) -> (bytes: [UInt8], counter: UInt32) {
         // A counter must never repeat under one key: a session ends instead (section 4.6.1.1).
         guard counter < .max else { throw .closed }
         counter += 1
@@ -140,7 +140,7 @@ struct SecureSession: Sendable {
                 message.encoded, nonce: header.nonce(node: localNode), authenticating: header.encoded)
             return (header.encoded + sealed, counter)
         } catch {
-            throw .protocolViolation("message too large")
+            throw .tooLarge
         }
     }
 

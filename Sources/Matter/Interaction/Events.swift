@@ -47,6 +47,7 @@ public enum EventPriority: UInt8, Hashable, Sendable, Comparable {
 }
 
 /// When an event happened, as the node can tell.
+@nonexhaustive
 public enum EventTime: Hashable, Sendable {
     /// How long after the node started, to a millisecond. The events of two runs are in the order of their numbers, not of
     /// this.
@@ -66,8 +67,8 @@ public struct EventRecord: Hashable, Sendable {
     public var fields: TLVValue
 
     /// The event, with its fields.
-    public func value<Event: ClusterEvent>(as type: Event.Type = Event.self) throws -> Event {
-        try Event(tlv: fields)
+    public func value<Event: ClusterEvent>(as type: Event.Type = Event.self) throws(NodeError) -> Event {
+        do { return try Event(tlv: fields) } catch { throw NodeError(error) }
     }
 }
 

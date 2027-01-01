@@ -106,7 +106,7 @@ public actor MatterGroups {
     ///
     /// - Parameter name: 16 bytes at most, which devices keep.
     public func create(name: String) async throws -> MatterGroup {
-        guard name.utf8.count <= 16 else { throw MatterError.status(.constraintError, clusterCode: nil) }
+        guard name.utf8.count <= 16 else { throw GroupError.nameTooLong }
         // Groups from 0xff00 are reserved.
         let id = Self.unused(in: 1...0xfeff, secrets.map(\.group.id.rawValue))
         let group = MatterGroup(id: GroupID(rawValue: id), name: name)
@@ -133,7 +133,7 @@ public actor MatterGroups {
     }
 
     private func secret(of group: MatterGroup) throws -> Secret {
-        guard let secret = secrets.first(where: { $0.group.id == group.id }) else { throw MatterError.notFound }
+        guard let secret = secrets.first(where: { $0.group.id == group.id }) else { throw GroupError.unknownGroup }
         return secret
     }
 
@@ -160,7 +160,7 @@ public actor MatterGroups {
         }
         try await changeAccess(of: node) { try Self.granting(group.id, in: $0) }
         let response = try await node.invoke(Groups.AddGroup(group: group.id, name: group.name), endpoint: endpoint)
-        guard response.status == .success else { throw MatterError.status(response.status, clusterCode: nil) }
+        guard response.status == .success else { throw NodeError.refused(response.status, clusterCode: nil) }
     }
 
     /// Takes an endpoint out of a group. The device forgets the key with its last endpoint.
@@ -168,7 +168,7 @@ public actor MatterGroups {
         let secret = try secret(of: group)
         let response = try await node.invoke(Groups.RemoveGroup(group: group.id), endpoint: endpoint)
         guard [.success, .notFound].contains(response.status) else {
-            throw MatterError.status(response.status, clusterCode: nil)
+            throw NodeError.refused(response.status, clusterCode: nil)
         }
         guard
             try await !node.read(GroupKeyManagement.groupTable, endpoint: 0).contains(where: { $0[1] == group.id.tlv })
@@ -180,7 +180,7 @@ public actor MatterGroups {
             _ = try await node.invoke(
                 CommandPath(endpoint: 0, cluster: GroupKeyManagement.id, command: 0x03),
                 fields: .fields([0: secret.keySet.tlv]))
-        } catch MatterError.status(.notFound, _) {
+        } catch NodeError.refused(.notFound, _) {
             // An earlier call got this far.
         }
     }
@@ -235,7 +235,7 @@ public actor MatterGroups {
     /// The members on other networks get it only if the routers in between carry multicast.
     public func invoke<Command: ClusterCommand>(_ command: Command, on group: MatterGroup) async throws {
         // A group can't be asked to wait for the command first.
-        guard !Command.isTimed else { throw MatterError.status(.needsTimedInteraction, clusterCode: nil) }
+        guard !Command.isTimed else { throw GroupError.needsTimedInteraction }
         try await invoke(Command.Cluster.id, Command.id, fields: command.tlv, on: group)
     }
 
@@ -244,7 +244,7 @@ public actor MatterGroups {
         _ cluster: ClusterID, _ command: CommandID, fields: TLVValue, on group: MatterGroup
     ) async throws {
         let secret = try secret(of: group)
-        guard counter < .max else { throw MatterError.closed }
+        guard counter < .max else { throw GroupError.countersExhausted }
         let counter = counter
         self.counter += 1
         if counter >= savedCounter { try await save() }
