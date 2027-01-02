@@ -119,8 +119,8 @@ public enum CameraAvStreamManagement: Cluster {
     public static let statusLightEnabled = Attribute<Bool>(0x0027)
     /// Optional, written by who manages the device.
     public static let statusLightBrightness = Attribute<AutomaticLevel>(0x0028)
-    /// In degrees. Provisional in Matter 1.6.1 itself, so it can still change. Provisional, optional, written by who
-    /// manages the device.
+    /// In degrees. Provisional in the Matter SDK, so it can still change. Provisional, optional, written by who manages
+    /// the device.
     public static let imageRotationDiscreteAngles = Attribute<UInt16>(0x0029)
 
     /// Gets a sound ready. The camera may give one that it has already.

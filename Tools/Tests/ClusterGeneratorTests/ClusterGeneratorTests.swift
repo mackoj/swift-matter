@@ -340,6 +340,48 @@ struct ClusterGeneratorTests {
         #expect(types == [.init(name: "A Fan", id: 0x2b, revision: 3, clusters: ["On/Off"])])
     }
 
+    @Test func whatADeviceTypeRequiresIsWritten() throws {
+        // Given: a fan that must have a speed and take a command, and may have a light
+        let devices = """
+            <deviceType>
+              <typeName>Tall Fan</typeName>
+              <deviceId editable="false">0x002B</deviceId>
+              <deviceRevision editable="false">4</deviceRevision>
+              <clusters lockOthers="true">
+                <include cluster="Fan" client="false" server="true" clientLocked="true" serverLocked="true">
+                  <requireCommand>Spin</requireCommand>
+                  <requireCommand>SpinResponse</requireCommand>
+                </include>
+                <include cluster="Light" client="false" server="false" clientLocked="true" serverLocked="false"></include>
+              </clusters>
+            </deviceType>
+            """
+        let source = """
+            cluster Fan = 1 {
+              readonly attribute int8u speed = 0;
+              readonly attribute optional int8u noise = 1;
+              readonly attribute int16u clusterRevision = 65533;
+              command Spin(): DefaultSuccess = 2;
+              command Stop(): DefaultSuccess = 3;
+            }
+            cluster Light = 2 {
+              readonly attribute optional int8u color = 0;
+            }
+            """
+
+        // When
+        var writer = NamesWriter(
+            clusters: try Parser.parse(source).clusters,
+            deviceTypes: try DeviceTypeDescription.all(in: devices))
+        let file = try writer.requirements()
+
+        // Then
+        #expect(file.contains("case 0x002b: [0x0001]\n"))
+        #expect(file.contains("case (0x002b, 0x0001): [0x02]\n"))
+        #expect(file.contains("(0x0000, \"Speed\")\n"))
+        for absent in ["Noise", "Stop", "Color", "0xfffd"] { #expect(!file.contains(absent), "\(absent)") }
+    }
+
     @Test func aFileWithoutDeviceTypesIsRefused() {
         #expect(throws: GeneratorError.self) { try DeviceTypeDescription.all(in: "<configurator/>") }
     }

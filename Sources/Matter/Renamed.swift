@@ -1,4 +1,4 @@
-// What 0.5 had, so that the compiler says what to write instead. To remove in 0.7.
+// What 0.5 had, so that the compiler says what to write instead. To remove in the next version that breaks something.
 
 extension MatterController {
     /// Gone: a controller works from its creation.

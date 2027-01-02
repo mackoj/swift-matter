@@ -20,9 +20,10 @@ declared=/tmp/declared.pics
 echo "BINFO.S.E02=1" >$declared
 # The same for the YAML tests, which declare everything unless told otherwise. The device has no OnOffTransitionTime,
 # OnTransitionTime, OffTransitionTime or DefaultMoveRate, and can turn on. Its colors have no 16-bit hue and no loops.
+# It has no Groupcast.
 sdk=/interop/.build/sdk
 yaml_declared=/tmp/yaml.pics
-sed -E "s/^(LVL\.S\.A001[0234]|OO\.S\.F02|CC\.S\.(F0[12]|A400[02-6]|C4[0-4]\.Rsp))=1/\1=0/" \
+sed -E "s/^(LVL\.S\.A001[0234]|OO\.S\.F02|GC\.S|CC\.S\.(F0[12]|A400[02-6]|C4[0-4]\.Rsp))=1/\1=0/" \
     $sdk/src/app/tests/suites/certification/ci-pics-values >$yaml_declared
 
 # Runs a script on a device that it commissions first: run <test> [<option>…]
@@ -53,7 +54,8 @@ attempt() {
     log="$logs/$test.$count"
     work="$(mktemp -d)"
     start=$SECONDS
-    stdbuf -oL /interop/.build/linux/bin/interop-device "$work/state" >"$log.device.log" 2>&1 &
+    stdbuf -oL /interop/.build/linux/bin/interop-device "$work/state" ${device_options:+"$device_options"} \
+        >"$log.device.log" 2>&1 &
     device=$!
     until grep -qs ready "$log.device.log" || ! kill -0 $device 2>/dev/null; do sleep 0.1; done
     if (cd "$work" && "${@:2}") >"$log.log" 2>&1; then
@@ -140,13 +142,14 @@ run_uncommissioned TC_DD_1_16_17 --tests test_TC_DD_1_17 --manual-code 349701123
 run TC_SC_4_1
 run TC_SC_4_3
 
-# The data model. Left out:
-#   TC_DeviceConformance's test_TC_IDM_10_5: the lights have no scenes.
+# The data model, on every endpoint that the library offers. Left out:
 #   TC_TestAttrAvail: tests the test framework.
+device_options=every-endpoint
 run TC_DeviceBasicComposition --tests test_TC_DESC_2_1 test_TC_DESC_2_2 test_TC_DT_1_1 test_TC_IDM_11_1 \
     test_TC_IDM_12_1 test_TC_IDM_10_1 test_TC_PS_3_1 test_TC_SM_1_1 test_TC_SM_1_2
 run TC_DeviceConformance \
-    --tests test_TC_DESC_2_3 test_TC_IDM_10_2 test_TC_IDM_10_3 test_TC_IDM_10_6 test_TC_IDM_14_1
+    --tests test_TC_DESC_2_3 test_TC_IDM_10_2 test_TC_IDM_10_3 test_TC_IDM_10_5 test_TC_IDM_10_6 test_TC_IDM_14_1
+device_options=
 
 # Diagnostics.
 run TC_DGGEN_2_4
@@ -183,12 +186,11 @@ run TC_SC_5_1
 run TC_SC_5_2
 
 # The clusters of the endpoints. Left out:
-#   TC_S_2_3, TC_LVL_9_1, TC_OO_2_7, TC_OO_2_8: scenes.
 #   TC_CC_6_5: someone who restarts the device, which ColorTests.swift does instead.
-#   TC_CC_10_1: scenes.
 #   Test_TC_CC_7_*, Test_TC_CC_9_*: a 16-bit hue and color loops, optional features.
 #   Test_TC_CC_*_Simulated: a controller.
 #   Test_TC_OO_2_4: someone who restarts the device, which LightTests.swift does instead.
+#   Test_TC_S_2_2: the same, which SceneTests.swift does instead. The other steps pass.
 #   Test_TC_OO_2_6: a light that stays off at first, an optional feature.
 #   Test_TC_OO_3_2_Simulated: a controller.
 run TC_CC_2_1 --endpoint 1
@@ -211,6 +213,19 @@ run TC_G_2_2 --endpoint 1
 run TC_GC_2_1 --endpoint 0
 run TC_I_2_4 --endpoint 1
 run TC_LVL_2_3 --endpoint 1
+run TC_LVL_9_1 --endpoint 1
+run TC_OO_2_7 --endpoint 1
+run TC_OO_2_8 --endpoint 1
+run TC_CC_10_1 --endpoint 1
+run TC_S_2_3 --endpoint 1
+run TC_S_2_5 --endpoint 1
+run TC_S_2_6 --endpoint 1
+run_yaml Test_TC_S_2_1
+run_yaml Test_TC_S_2_4
+run_yaml Test_TC_S_3_1
+run_yaml Test_TC_I_2_1
+run_yaml Test_TC_I_2_2
+run_yaml Test_TC_I_2_3
 run_yaml Test_TC_LVL_2_1
 run_yaml Test_TC_LVL_2_2
 run_yaml Test_TC_LVL_3_1

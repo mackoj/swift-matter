@@ -32,7 +32,7 @@ public enum Chime: Cluster {
         }
     }
 
-    /// It sounds. Provisional in Matter 1.6.1 itself, so it can still change.
+    /// It sounds. Provisional in the Matter SDK, so it can still change.
     public struct ChimeStartedPlaying: ClusterEvent {
         public typealias Cluster = Chime
         public static let id: EventID = 0x00

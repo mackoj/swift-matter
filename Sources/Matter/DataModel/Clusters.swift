@@ -167,6 +167,14 @@ struct OptionsChange {
         values = try fields[index + 1]?.unsigned() ?? 0
     }
 
+    /// The command has its effect on a light that is off.
+    static let evenWhenOff = OptionsChange(mask: 1, values: 1)
+
+    private init(mask: UInt8, values: UInt8) {
+        self.mask = mask
+        self.values = values
+    }
+
     func applied(to options: UInt8) -> UInt8 { options & ~mask | values & mask }
 }
 
@@ -188,6 +196,36 @@ public enum Identify: Cluster {
         public init(time: WholeSeconds) { self.time = time }
         public var tlv: TLVValue { .fields([0: time.tlv]) }
         public init(tlv: TLVValue) throws(TLVError) { time = try WholeSeconds(tlv: tlv.field(0)) }
+    }
+
+    /// A way for the endpoint to show itself.
+    public struct Effect: ClusterEnumeration {
+        public let rawValue: UInt8
+        public init(rawValue: UInt8) { self.rawValue = rawValue }
+
+        /// Once.
+        public static let blink = Self(rawValue: 0)
+        /// For 15 seconds.
+        public static let breathe = Self(rawValue: 1)
+        /// As for something that went well.
+        public static let okay = Self(rawValue: 2)
+        public static let channelChange = Self(rawValue: 11)
+        /// Ends the effect under way, without cutting it short.
+        public static let finish = Self(rawValue: 254)
+        /// Stops the effect under way, at once.
+        public static let stop = Self(rawValue: 255)
+    }
+
+    /// Makes the endpoint show itself with an effect, such as a blink.
+    public struct TriggerEffect: ClusterCommand {
+        public typealias Response = NoFields
+        public typealias Cluster = Matter.Identify
+        public static let id: CommandID = 0x40
+        public var effect: Effect
+
+        public init(_ effect: Effect) { self.effect = effect }
+        public var tlv: TLVValue { .fields([0: effect.tlv, 1: .uint(0)]) }
+        public init(tlv: TLVValue) throws(TLVError) { effect = try Effect(tlv: tlv.field(0)) }
     }
 }
 

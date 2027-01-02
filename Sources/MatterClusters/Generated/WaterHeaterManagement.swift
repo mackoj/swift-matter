@@ -3,8 +3,8 @@
 
 public import Matter
 
-/// Water Heater Management (application cluster specification, section 9.5): a tank of hot water. Provisional in Matter
-/// 1.6.1 itself, so it can still change.
+/// Water Heater Management (application cluster specification, section 9.5): a tank of hot water. Provisional in the
+/// Matter SDK, so it can still change.
 public enum WaterHeaterManagement: Cluster {
     public static let id: ClusterID = 0x0094
 

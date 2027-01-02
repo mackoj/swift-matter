@@ -3,8 +3,8 @@
 
 public import Matter
 
-/// Soil Measurement (application cluster specification, section 2.15): how moist the soil is. Provisional in Matter
-/// 1.6.1 itself, so it can still change.
+/// Soil Measurement (application cluster specification, section 2.15): how moist the soil is. Provisional in the Matter
+/// SDK, so it can still change.
 public enum SoilMeasurement: Cluster {
     public static let id: ClusterID = 0x0430
 

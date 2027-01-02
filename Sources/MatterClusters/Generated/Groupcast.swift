@@ -3,8 +3,8 @@
 
 public import Matter
 
-/// Groupcast (core specification, section 11.27): the groups of a node, and their keys. Provisional: the next version
-/// of Matter may change it.
+/// Groupcast (core specification, section 11.27): the groups of a node, and their keys. Provisional in the Matter SDK,
+/// so it can still change.
 public enum Groupcast: Cluster {
     public static let id: ClusterID = 0x0065
 

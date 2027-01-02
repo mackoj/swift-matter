@@ -113,7 +113,7 @@ extension Generator {
             source: "SoilMeasurement",
             doc:
                 "Soil Measurement (application cluster specification, section 2.15): how moist the soil is. Provisional in "
-                + "Matter 1.6.1 itself, so it can still change.",
+                + "the Matter SDK, so it can still change.",
             attributes: [
                 "soilMoistureMeasurementLimits": "What the sensor can tell, and how precisely.",
                 "soilMoistureMeasuredValue": "In percent. `nil` when it is unknown.",
@@ -177,7 +177,7 @@ extension Generator {
         source: "AmbientContextSensing",
         doc:
             "Ambient Context Sensing (application cluster specification, section 2.16): what goes on around a sensor, such "
-            + "as people, objects or sounds. Provisional in Matter 1.6.1 itself, so it can still change.",
+            + "as people, objects or sounds. Provisional in the Matter SDK, so it can still change.",
         features: [
             "kHumanActivity": "It detects what people do.", "kObjectCounting": "It counts objects.",
             "kObjectIdentification": "It recognizes objects.", "kSoundIdentification": "It recognizes sounds.",

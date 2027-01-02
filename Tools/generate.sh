@@ -27,7 +27,7 @@ fetch "$devices" src/app/zap-templates/zcl/data-model/chip/matter-devices.xml \
 new="$(mktemp -d)"
 trap 'rm -rf "${new:?}"' EXIT
 swift run --package-path "$root/Tools" generate-clusters "$source" "$devices" "$new"
-for module in Matter MatterClusters; do
+for module in Matter MatterClusters MatterTesting; do
     output="$root/Sources/$module/Generated"
     if [ "${1:-}" = --check ]; then
         diff -r "$output" "$new/$module" || { echo "run Tools/generate.sh and commit what it changes" >&2; exit 1; }

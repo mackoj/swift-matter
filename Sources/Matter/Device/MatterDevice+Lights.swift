@@ -110,6 +110,7 @@ extension MatterDevice {
     func turnOn(_ command: OnOff.OnWithTimedOff, endpoint: EndpointID) {
         let isOn = isOn(endpoint)
         if command.onlyWhenOn, !isOn { return }
+        if !isOn { leaveScene(endpoint) }
         let wait = value(of: OnOff.offWaitTime, endpoint: endpoint) ?? .zero
         if !isOn, wait > .zero {
             setLight(OnOff.offWaitTime, to: min(wait, command.offWaitTime), endpoint: endpoint)
@@ -150,6 +151,7 @@ extension MatterDevice {
         guard left == 1 else { return true }
         if attribute == OnOff.onTime {
             setLight(OnOff.offWaitTime, to: .zero, endpoint: endpoint)
+            leaveScene(endpoint)
             switchLight(false, endpoint: endpoint)
             try? await save()
         }
@@ -185,6 +187,7 @@ extension MatterDevice {
         guard movement.changesOnOff || accepts(movement.options, LevelControl.options, endpoint: endpoint) else {
             return
         }
+        leaveScene(endpoint)
         stopFade(AttributePath(LevelControl.remainingTime, endpoint: endpoint))
         let current = value(of: LevelControl.currentLevel, endpoint: endpoint) ?? nil
         let target: UInt8
@@ -426,6 +429,7 @@ extension MatterDevice {
         guard values[AttributePath(endpoint: endpoint, cluster: ColorControl.id, attribute: attribute)] != nil else {
             throw InteractionStatus.unsupportedAttribute
         }
+        leaveScene(endpoint)
         stopFade(AttributePath(ColorControl.remainingTime, endpoint: endpoint))
         write(color, endpoint: endpoint)
         announceColors()
@@ -470,6 +474,7 @@ extension MatterDevice {
         guard accepts(options, ColorControl.options, endpoint: endpoint), let color = color(endpoint: endpoint) else {
             return
         }
+        leaveScene(endpoint)
         let path = AttributePath(ColorControl.remainingTime, endpoint: endpoint)
         guard case .change(let mode, let changes) = movement else {
             if case .stop(let mode) = movement, mode == nil || mode == color.mode { stopFade(path) }

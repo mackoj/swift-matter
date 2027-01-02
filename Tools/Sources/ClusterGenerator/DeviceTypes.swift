@@ -6,6 +6,13 @@ struct DeviceTypeDescription: Equatable {
     var revision: UInt64?
     /// The names of the clusters it is about, as people write them.
     var clusters: [String]
+    /// Those it must have, each with the commands it must accept.
+    var required: [RequiredCluster] = []
+
+    struct RequiredCluster: Equatable {
+        var name: String
+        var commands: [String]
+    }
 
     /// Reads the file. What isn't a device type of the specification is left out.
     static func all(in text: String) throws -> [DeviceTypeDescription] {
@@ -24,7 +31,14 @@ struct DeviceTypeDescription: Equatable {
             types.append(
                 .init(
                     name: name, id: id, revision: block.element("revision").flatMap { UInt64($0) },
-                    clusters: block.pieces(from: "<include cluster=\"", to: "\"")))
+                    clusters: block.pieces(from: "<include cluster=\"", to: "\""),
+                    required: block.pieces(from: "<include ", to: "</include>").compactMap { include in
+                        let tag = include.prefix { $0 != ">" }
+                        guard tag.contains(" server=\"true\""), tag.contains("serverLocked=\"true\""),
+                            let name = String(tag).pieces(from: "cluster=\"", to: "\"").first
+                        else { return nil }
+                        return .init(name: name, commands: include.pieces(from: "<requireCommand>", to: "<"))
+                    }))
         }
         guard !types.isEmpty else { throw GeneratorError("there is no device type in the file") }
         return types

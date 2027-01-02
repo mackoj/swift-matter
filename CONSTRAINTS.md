@@ -25,7 +25,7 @@ Run these before handing back a code change; each must pass.
 | Architecture rules | 0 findings from the rules in `docs/architecture-rules.md`, and the rules document up to date | `swift test --package-path Architecture` (macOS) |
 | Generated code | `Sources/*/Generated` is exactly what the generator writes; never edited by hand | `Tools/generate.sh --check` and `swift test --package-path Tools` |
 | Time and memory | 0 budgets of `Benchmarks/Thresholds` exceeded | `swift package benchmark thresholds check` in `Benchmarks/` (macOS) when a change touches messages, sessions or interactions |
-| Size | a stripped controller stays under the budget | `Benchmarks/size.sh` (macOS) before a release |
+| Size | a stripped controller stays under its budget, and so does one with `MatterClusters` | `Benchmarks/size.sh` (macOS) before a release |
 | Dependency budget | `Matter` imports only swift-crypto and swift-spake2plus; `MatterClusters` imports only `Matter`; `MatterNIO` adds SwiftNIO and swift-mdns; no Foundation in `Sources/` | the architecture rules, with `Budget.swift` |
 
 ## Pure Swift

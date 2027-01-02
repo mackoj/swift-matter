@@ -4,7 +4,7 @@
 public import Matter
 
 /// Ambient Context Sensing (application cluster specification, section 2.16): what goes on around a sensor, such as
-/// people, objects or sounds. Provisional in Matter 1.6.1 itself, so it can still change.
+/// people, objects or sounds. Provisional in the Matter SDK, so it can still change.
 public enum AmbientContextSensing: Cluster {
     public static let id: ClusterID = 0x0431
 

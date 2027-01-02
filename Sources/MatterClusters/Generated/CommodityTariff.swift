@@ -4,7 +4,7 @@
 public import Matter
 
 /// Commodity Tariff (application cluster specification, section 9.12): the contract of a supplier, with its calendar
-/// and its prices. What has an identifier is named by it elsewhere. Provisional in Matter 1.6.1 itself, so it can still
+/// and its prices. What has an identifier is named by it elsewhere. Provisional in the Matter SDK, so it can still
 /// change.
 public enum CommodityTariff: Cluster {
     public static let id: ClusterID = 0x0700

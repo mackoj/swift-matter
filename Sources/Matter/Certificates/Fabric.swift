@@ -11,9 +11,13 @@ public struct Fabric: Hashable, Sendable {
     /// The Identity Protection Key, before derivation.
     let epochKey: [UInt8]
     /// The vendor of the controller that manages the fabric.
-    public let vendorID: VendorID
+    public internal(set) var vendorID: VendorID
     /// The user's name for the fabric.
     public internal(set) var label: String
+    /// What its administrator gave to prove the vendor, for other administrators to check (section 6.4.10).
+    var vendorStatement: [UInt8]?
+    /// The certificate of who signed the statement, when there is no intermediate certificate.
+    var vendorSigner: [UInt8]?
 
     public let fabricID: FabricID
     public let nodeID: NodeID
@@ -78,7 +82,8 @@ public struct Fabric: Hashable, Sendable {
         .fields([
             1: index.tlv, 2: .bytes(root.encoded), 3: intermediate.map { .bytes($0.encoded) },
             4: .bytes(certificate.encoded), 5: .bytes(key.rawRepresentation), 6: .bytes(epochKey),
-            7: vendorID.tlv, 8: .string(label),
+            7: vendorID.tlv, 8: .string(label), 9: vendorStatement.map { .bytes($0) },
+            10: vendorSigner.map { .bytes($0) },
         ])
     }
 
@@ -89,5 +94,7 @@ public struct Fabric: Hashable, Sendable {
             certificate: MatterCertificate(encoded: tlv.field(4).octets()),
             key: SigningKey(rawRepresentation: tlv.field(5).octets()), epochKey: tlv.field(6).octets(),
             vendorID: VendorID(tlv: tlv.field(7)), label: tlv.field(8).text())
+        vendorStatement = try tlv[9]?.octets()
+        vendorSigner = try tlv[10]?.octets()
     }
 }

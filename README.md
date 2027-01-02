@@ -236,6 +236,11 @@ for await color in await device.colors(endpoint: 1) {
 
 The other way, `try await device.setColor(.temperature(mireds: 370), endpoint: 1)` tells the controllers.
 
+Lights and plugs remember scenes, 16 each, and come back to them by themselves, fades included. An endpoint of your own does
+too with the cluster `.scenes()`. A controller uses them with the commands of `ScenesManagement`.
+
+The device says that it follows Matter 1.4.2.
+
 `MatterTestCredentials` identifies the device as a development one: controllers warn about it or refuse it. A product
 needs its own certificates.
 
@@ -329,17 +334,31 @@ import Testing
 
 `network.setDelivery { _ in .lost }` cuts everyone off, to see what your app does when a device doesn't answer.
 
+An endpoint that you describe yourself can lack something that its type of device must have. A test says what:
+
+```swift
+@Test func theFanIsWhole() {
+    #expect(fan.missingRequirements.map(\.description) == [])
+    // Fan requires the cluster Groups (0x4)
+    // Fan requires the cluster Fan Control (0x202)
+}
+```
+
+It knows the clusters, commands and attributes that Matter 1.6.1 always requires. For what a feature requires, and what
+mustn't be there, run the SDK's `TC_DeviceConformance.py` against your device, as
+[`Interop/certification.sh`](Interop/certification.sh) does with each endpoint of this library.
+
 ## What is not there
 
 | | |
 |---|---|
 | Bringing a device onto the network | No Bluetooth, Wi-Fi or Thread setup: a device must be on the network already, or be shared by another controller. |
-| TCP, over-the-air updates, bridges, scenes | No. |
+| TCP, over-the-air updates, bridges | No. |
 | Pictures of a camera | No: its clusters are there to set it up, but a snapshot needs TCP, and live video needs WebRTC. |
 | Groupcast | No. It replaces the Groups cluster on the newest devices: a controller can't add those to a group, and gets `invalidInState`. |
 | Battery devices that sleep for long (ICD) | No. |
 | Certificate dates | Checked against each other, not against today: the library reads no clock. |
-| Lights | No color loops, no 16-bit hue, no effects, and no fade when they are only turned on or off. |
+| Lights | No color loops, no 16-bit hue, no effect when they turn off, and no fade when they are only turned on or off. |
 | iOS, tvOS, visionOS | `MulticastDiscovery` and groups need the `com.apple.developer.networking.multicast` entitlement, which Apple grants on request. |
 
 ## Packages
@@ -347,10 +366,10 @@ import Testing
 | Product | |
 |---|---|
 | `Matter` | The protocol. No I/O: it takes a `MatterTransport`, a `MatterDiscovery` and a `MatterStorage`. |
-| `MatterClusters` | More clusters, typed: locks, heating, blinds, sensors, appliances, energy, televisions, cameras, routers, the battery, the clock, the scenes… Apart, [for their time and size](docs/where-clusters-live.md). |
+| `MatterClusters` | More clusters, typed: locks, heating, blinds, sensors, appliances, energy, televisions, cameras, routers, the battery, the clock… Apart, [for their time and size](docs/where-clusters-live.md). |
 | `MatterNIO` | UDP and mDNS, on SwiftNIO. |
 | `MatterTestCredentials` | The SDK's public test certificates, for development. |
-| `MatterTesting` | A network, a discovery and a storage in memory, to test an app without a device. |
+| `MatterTesting` | A network, a discovery and a storage in memory, to test an app without a device, and a check of what an endpoint lacks. |
 
 Two parts of Matter are standards of their own, in packages of their own:
 [swift-spake2plus](https://github.com/mackoj/swift-spake2plus) and [swift-mdns](https://github.com/mackoj/swift-mdns).

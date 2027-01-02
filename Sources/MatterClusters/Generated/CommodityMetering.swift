@@ -4,7 +4,7 @@
 public import Matter
 
 /// Commodity Metering (application cluster specification, section 9.11): what was used, for each part of the contract.
-/// Provisional in Matter 1.6.1 itself, so it can still change.
+/// Provisional in the Matter SDK, so it can still change.
 public enum CommodityMetering: Cluster {
     public static let id: ClusterID = 0x0b07
 

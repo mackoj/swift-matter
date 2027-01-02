@@ -4,7 +4,7 @@
 public import Matter
 
 /// Content Control (application cluster specification, section 6.13): what may be watched, and how long. Provisional in
-/// Matter 1.6.1 itself, so it can still change.
+/// the Matter SDK, so it can still change.
 public enum ContentControl: Cluster {
     public static let id: ClusterID = 0x050f
 

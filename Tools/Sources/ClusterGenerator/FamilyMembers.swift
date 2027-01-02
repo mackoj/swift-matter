@@ -82,7 +82,8 @@ extension Generator {
                     "kTimed": "With the schedules of its ``Thermostat``.",
                 ]),
             mode(
-                "DeviceEnergyManagementMode", "who may manage the energy of an appliance. Provisional in Matter itself",
+                "DeviceEnergyManagementMode",
+                "who may manage the energy of an appliance. Provisional in the Matter SDK",
                 "9.8",
                 [
                     "kNoOptimization": "Nobody.", "kDeviceOptimization": "The appliance itself.",
@@ -232,7 +233,7 @@ extension Generator {
                 source: "TemperatureAlarm",
                 doc:
                     "Temperature Alarm (application cluster specification, section 2.17): a temperature out of its range. "
-                    + "Provisional in Matter 1.6.1 itself, so it can still change.",
+                    + "Provisional in the Matter SDK, so it can still change.",
                 features: [
                     "kReset": latching, "kOverTemperature": "It watches for too high a temperature.",
                     "kUnderTemperature": "It watches for too low a temperature.",

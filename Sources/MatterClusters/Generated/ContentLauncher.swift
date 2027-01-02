@@ -34,10 +34,10 @@ public enum ContentLauncher: Cluster {
     public static let acceptHeader = Attribute<[String]>(0x0000)
     /// Optional.
     public static let supportedStreamingProtocols = Attribute<SupportedProtocols>(0x0001)
-    /// Whether what plays can go to another device. Provisional in Matter 1.6.1 itself, so it can still change.
-    /// Provisional, optional.
+    /// Whether what plays can go to another device. Provisional in the Matter SDK, so it can still change. Provisional,
+    /// optional.
     public static let movable = Attribute<Bool>(0x0002)
-    /// What it remembers. Provisional in Matter 1.6.1 itself, so it can still change. Provisional, optional.
+    /// What it remembers. Provisional in the Matter SDK, so it can still change. Provisional, optional.
     public static let presets = Attribute<[ContentPreset]>(0x0003)
 
     /// Searches, and plays what it finds.
@@ -54,9 +54,9 @@ public enum ContentLauncher: Cluster {
         public var playbackPreferences: PlaybackPreferences?
         /// Whether what plays now says what is meant, such as the series.
         public var useCurrentContext: Bool?
-        /// The app to use. Provisional in Matter 1.6.1 itself, so it can still change.
+        /// The app to use. Provisional in the Matter SDK, so it can still change.
         public var contentAppVendorID: VendorID??
-        /// The app to use. Provisional in Matter 1.6.1 itself, so it can still change.
+        /// The app to use. Provisional in the Matter SDK, so it can still change.
         public var contentAppProductID: UInt16??
 
         public init(
@@ -100,15 +100,15 @@ public enum ContentLauncher: Cluster {
         public var displayString: String?
         public var brandingInformation: BrandingInformation?
         public var playbackPreferences: PlaybackPreferences?
-        /// Such as `video/mp4`. Provisional in Matter 1.6.1 itself, so it can still change.
+        /// Such as `video/mp4`. Provisional in the Matter SDK, so it can still change.
         public var contentType: String??
-        /// The HTTP headers to send. Provisional in Matter 1.6.1 itself, so it can still change.
+        /// The HTTP headers to send. Provisional in the Matter SDK, so it can still change.
         public var contentHeaders: [String]??
-        /// Where to start, in milliseconds. Provisional in Matter 1.6.1 itself, so it can still change.
+        /// Where to start, in milliseconds. Provisional in the Matter SDK, so it can still change.
         public var offsetMilliseconds: UInt32??
-        /// When to play it. Provisional in Matter 1.6.1 itself, so it can still change.
+        /// When to play it. Provisional in the Matter SDK, so it can still change.
         public var queueType: QueueType??
-        /// What to play after it. Provisional in Matter 1.6.1 itself, so it can still change.
+        /// What to play after it. Provisional in the Matter SDK, so it can still change.
         public var nextURL: String??
 
         public init(
@@ -147,7 +147,7 @@ public enum ContentLauncher: Cluster {
         }
     }
 
-    /// Asks for what plays, to play it on another device. Provisional in Matter 1.6.1 itself, so it can still change.
+    /// Asks for what plays, to play it on another device. Provisional in the Matter SDK, so it can still change.
     public struct ContentReplicationRequest: ClusterCommand {
         public typealias Response = ContentLauncher.ContentReplicationResponse
         public typealias Cluster = ContentLauncher
@@ -159,7 +159,7 @@ public enum ContentLauncher: Cluster {
         public init(tlv: TLVValue) {}
     }
 
-    /// Plays something that the device remembers. Provisional in Matter 1.6.1 itself, so it can still change.
+    /// Plays something that the device remembers. Provisional in the Matter SDK, so it can still change.
     public struct PlayPreset: ClusterCommand {
         public typealias Response = NoFields
         public typealias Cluster = ContentLauncher
@@ -177,7 +177,7 @@ public enum ContentLauncher: Cluster {
         }
     }
 
-    /// What played went to another device, or couldn't. Provisional in Matter 1.6.1 itself, so it can still change.
+    /// What played went to another device, or couldn't. Provisional in the Matter SDK, so it can still change.
     public struct ContentReplication: ClusterEvent {
         public typealias Cluster = ContentLauncher
         public static let id: EventID = 0x00
