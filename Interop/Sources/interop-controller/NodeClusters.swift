@@ -3,9 +3,14 @@ import Matter
 import MatterClusters
 
 /// Reads what a node has of some clusters as the library's types.
-private struct ClusterReader {
+struct ClusterReader {
     let reports: [AttributeReport]
     private(set) var found: Set<ClusterID> = []
+    /// What the SDK's programs have and Matter 1.6.1 doesn't: they are built from its development branch.
+    private static let newer: [ClusterID: Set<AttributeID>] = [
+        // The sensors of a thermostat, and its protections from frost and heat.
+        Thermostat.id: [0x57, 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d]
+    ]
 
     /// The list has to be complete: an attribute that it leaves out is a failure too.
     mutating func read<C: Cluster, each Value>(
@@ -29,6 +34,7 @@ private struct ClusterReader {
             }
         }
         repeat try read(each attributes)
+        left.subtract(Self.newer[C.id] ?? [])
         guard left.isEmpty else { throw Failure(step: "\(C.self) has more attributes: \(left)") }
         print("ok read \(C.self)")
         found.insert(C.id)

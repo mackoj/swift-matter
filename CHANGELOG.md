@@ -6,6 +6,12 @@
   [doesn't pay for them](docs/where-clusters-live.md). It has what any node can have, besides its function: the power
   source, the language and units, the clock, the diagnostics, the labels, the software updates, the bindings, the actions
   and the scenes of a bridge, and how a node sleeps. `ScenesManagement` and `Groupcast` are provisional in Matter itself.
+- It also has the 50 clusters of sensors, closures, climate and appliances, such as `DoorLock`, `Thermostat`, `FanControl`,
+  `WindowCovering` and `SmokeCoAlarm`. Those that are alike share a protocol, so one function shows any of them:
+  `ModeCluster`, `OperationalStateCluster`, `AlarmCluster`, `ResourceMonitoringCluster` and
+  `ConcentrationMeasurementCluster`. `SoilMeasurement`, `AmbientContextSensing` and `TemperatureAlarm` are provisional in
+  Matter itself.
+- `Pressure`, `Flow`, `Illuminance` and `ElapsedSeconds` are the units of these clusters.
 - `AccessControl`, `GeneralCommissioning`, `AdministratorCommissioning`, `OperationalCredentials` and `GroupKeyManagement`
   are new in `Matter`: who may do what on a node, and the fabrics it belongs to.
 - `EpochSeconds` and `EpochMicroseconds` are the dates of the protocol, and give a `MatterDate`.

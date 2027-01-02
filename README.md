@@ -108,6 +108,33 @@ for await presence in light.presence() {
 The controller keeps trying, less and less often. `.unreachable(nextAttempt:)` says when, and `await light.reconnect()`
 tries now.
 
+### More than lights
+
+Locks, thermostats, fans, blinds, sensors and appliances are in `MatterClusters`:
+
+```swift
+import MatterClusters
+
+try await lock.invoke(DoorLock.UnlockDoor(pinCode: OctetString(Array("135790".utf8))), endpoint: 1)
+
+try await thermostat.write(Thermostat.systemMode, .heat, endpoint: 1)
+try await thermostat.write(Thermostat.occupiedHeatingSetpoint, .celsius(20.5), endpoint: 1)
+```
+
+Clusters that are alike share a protocol, so one function does for an oven, a washing machine or a robot:
+
+```swift
+func modeName<C: ModeCluster>(_ cluster: C.Type, of node: MatterNode) async throws -> String? {
+    let current = try await node.read(C.currentMode, endpoint: 1)
+    return try await node.read(C.supportedModes, endpoint: 1).first { $0.mode == current }?.label
+}
+
+let program = try await modeName(LaundryWasherMode.self, of: washer)
+```
+
+So do `OperationalStateCluster`, `AlarmCluster`, `ResourceMonitoringCluster` for filters and tanks, and
+`ConcentrationMeasurementCluster` for what is in the air.
+
 ### When it fails
 
 Each operation has its errors, and each error is something you can tell your user:
@@ -294,7 +321,7 @@ import Testing
 | Product | |
 |---|---|
 | `Matter` | The protocol. No I/O: it takes a `MatterTransport`, a `MatterDiscovery` and a `MatterStorage`. |
-| `MatterClusters` | More clusters, typed: the battery, the clock, the language, the diagnostics, the scenes… Apart, [for their time and size](docs/where-clusters-live.md). |
+| `MatterClusters` | More clusters, typed: locks, heating, blinds, sensors, appliances, the battery, the clock, the scenes… Apart, [for their time and size](docs/where-clusters-live.md). |
 | `MatterNIO` | UDP and mDNS, on SwiftNIO. |
 | `MatterTestCredentials` | The SDK's public test certificates, for development. |
 | `MatterTesting` | A network, a discovery and a storage in memory, to test an app without a device. |
@@ -317,8 +344,9 @@ encodings against the vectors of the specification and the SDK.
 
 `Interop/run.sh` runs them against the [SDK](https://github.com/project-chip/connectedhomeip)'s own programs, in Linux
 containers: `chip-tool` commissions and uses our device, and our controller commissions and uses `chip-lighting-app`, and
-commands `chip-all-clusters-minimal-app` in a group. It also reads each of the clusters that any node can have from one of
-the SDK's programs, and checks that nothing is lost on the way. Apple Home, Google Home, Home Assistant and store-bought devices have not been tried yet.
+commands `chip-all-clusters-minimal-app` in a group. It opens the door of `chip-lock-app` with a code, and sets the
+thermostat of `chip-all-clusters-app`. It also reads the clusters of `MatterClusters` from the SDK's programs, and checks
+that nothing is lost on the way; no program there has the closures, the ambient sensor or the alarm of temperatures. Apple Home, Google Home, Home Assistant and store-bought devices have not been tried yet.
 
 `Interop/run.sh certification` runs the SDK's certification tests, `TC_*.py` and some `Test_TC_*.yaml`, against our device.
 It takes half an hour; name some tests to run only those. [`Interop/certification.sh`](Interop/certification.sh) lists them, and says

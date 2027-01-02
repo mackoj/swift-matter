@@ -14,5 +14,7 @@ let package = Package(
 )
 
 var matter: [Target.Dependency] {
-    ["Matter", "MatterClusters", "MatterNIO", "MatterTestCredentials"].map { .product(name: $0, package: "swift-matter") }
+    ["Matter", "MatterClusters", "MatterNIO", "MatterTestCredentials"].map {
+        .product(name: $0, package: "swift-matter")
+    }
 }

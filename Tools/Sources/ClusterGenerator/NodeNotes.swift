@@ -2,7 +2,7 @@ extension Generator {
     /// The clusters that the library has from here.
     static let notes: [ClusterNotes] =
         lights + protocolClusters + everyNode + settings + power + diagnostics + updates
-        + relations
+        + relations + sensors + closures + [doorLock] + climate + appliances
 
     /// What any node can have, whatever it does.
     private static let everyNode = [

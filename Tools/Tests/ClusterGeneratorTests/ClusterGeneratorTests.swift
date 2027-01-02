@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import ClusterGenerator
@@ -165,6 +166,110 @@ struct ClusterGeneratorTests {
         }
         #expect(fan.contains("public typealias Cluster = MatterClusters.Fan\n"))
     }
+
+    // MARK: Families
+
+    private static let doors = """
+        cluster FrontDoor = 1 {
+          bitmap Feature : bitmap32 { kBell = 0x1; }
+          enum StateEnum : enum8 { kOpen = 0; kClosed = 1; }
+          enum Tag : enum8 { kWood = 1; }
+          struct PanelStruct { Tag tag = 0; }
+          critical event Moved = 0 { StateEnum state = 0; }
+          readonly attribute StateEnum state = 0;
+          readonly attribute PanelStruct panels[] = 1;
+          readonly attribute int8u visitors = 2;
+          response struct MoveResponse = 1 { StateEnum state = 0; }
+          timed command Move(): MoveResponse = 0;
+        }
+        cluster GarageDoor = 2 {
+          bitmap Feature : bitmap32 { kBell = 0x1; }
+          enum StateEnum : enum8 { kOpen = 0; kClosed = 1; kHalf = 64; }
+          enum Tag : enum8 { kSteel = 1; }
+          struct PanelStruct { Tag tag = 0; }
+          critical event Moved = 0 { StateEnum state = 0; }
+          readonly attribute enum8 state = 0;
+          readonly attribute PanelStruct panels[] = 1;
+          response struct MoveResponse = 1 { StateEnum state = 0; }
+          timed command Move(): MoveResponse = 0;
+          command Lift(): MoveResponse = 2;
+        }
+        """
+
+    private func doors(_ source: String = Self.doors) throws -> [String: String] {
+        let family = FamilyNotes(
+            name: "DoorBase", clusters: "DoorCluster", doc: "A door.", own: ["Tag"],
+            widest: ["StateEnum": "GarageDoor"],
+            shared: ClusterNotes(source: "FrontDoor", doc: "What doors share."),
+            members: [
+                ClusterNotes(source: "FrontDoor", doc: "A front door."),
+                ClusterNotes(source: "GarageDoor", doc: "A garage door."),
+            ])
+        return try Generator(source: source).files([], families: [family])
+    }
+
+    @Test func aFamilyHasAProtocolWithWhatAllItsClustersHave() throws {
+        let base = try #require(try doors()["MatterClusters/DoorBase.swift"])
+        #expect(base.contains("public protocol DoorCluster: Cluster where Features == DoorBase.Features {"))
+        #expect(base.contains("associatedtype Tag: ClusterEnumeration\n"))
+        #expect(base.contains("public static var state: Attribute<State> { Attribute(0x0000) }"))
+        #expect(base.contains("public static var panels: Attribute<[Panel]> { Attribute(0x0001) }"))
+        #expect(!base.contains("visitors"))
+        // The widest of them has all the values.
+        #expect(base.contains("public static let half = Self(rawValue: 64)"))
+    }
+
+    @Test func aFamilyIsGenericOverWhatEachClusterHasItsOwnOf() throws {
+        let base = try #require(try doors()["MatterClusters/DoorBase.swift"])
+        #expect(base.contains("public struct Panel<Owner: DoorCluster>: TLVConvertible {"))
+        #expect(base.contains("public var tag: Owner.Tag\n"))
+        #expect(base.contains("public typealias Panel = DoorBase.Panel<Self>"))
+        #expect(base.contains("public struct MoveResponse: TLVConvertible {"))
+        #expect(base.contains("public struct Move<Owner: DoorCluster>: ClusterCommand {"))
+        #expect(base.contains("public static var id: CommandID { 0x00 }"))
+        #expect(base.contains("public static var isTimed: Bool { true }"))
+    }
+
+    @Test func aClusterOfAFamilyHasTheRest() throws {
+        let files = try doors()
+        let front = try #require(files["MatterClusters/FrontDoor.swift"])
+        #expect(
+            front.contains("public enum FrontDoor: DoorCluster {\n    public typealias Features = DoorBase.Features\n"))
+        #expect(front.contains("public static let visitors = Attribute<UInt8>(0x0002)"))
+        #expect(front.contains("public static let wood = Self(rawValue: 1)"))
+        #expect(front.contains("public typealias Move = DoorBase.Move<FrontDoor>"))
+        #expect(!front.contains("struct State") && !front.contains("struct Panel"))
+        let garage = try #require(files["MatterClusters/GarageDoor.swift"])
+        #expect(garage.contains("public struct Lift: ClusterCommand {"))
+        #expect(garage.contains("public typealias Response = GarageDoor.MoveResponse"))
+        #expect(garage.contains("public static let steel = Self(rawValue: 1)"))
+    }
+
+    @Test(arguments: [
+        ("kOpen = 0; kClosed = 1; }", "kOpen = 1; kClosed = 0; }"),
+        ("struct PanelStruct { Tag tag = 0; }\n  critical", "struct PanelStruct { Tag tag = 3; }\n  critical"),
+        ("timed command Move", "command Move"),
+    ])
+    func whatDiffersInAFamilyStopsTheGenerator(original: String, other: String) throws {
+        let range = try #require(Self.doors.firstRange(of: original))
+        #expect(throws: GeneratorError.self) { try doors(Self.doors.replacingCharacters(in: range, with: other)) }
+    }
+
+    // MARK: Additions
+
+    @Test func whatTheSDKLeavesOutSaysSo() throws {
+        let notes = ClusterNotes(source: "TemperatureAlarm", doc: "An alarm.")
+        let file = try Generator(source: Self.source).files([notes])["MatterClusters/TemperatureAlarm.swift"]
+        #expect(try #require(file).hasPrefix("// Generated by Tools/generate.sh from our own description"))
+        #expect(!(try fan().contains("our own description")))
+    }
+
+    @Test(arguments: ["TemperatureAlarm = 7", "Other = 0x64"])
+    func anAdditionThatTheSDKHasStopsTheGenerator(cluster: String) {
+        #expect(throws: GeneratorError.self) { try Generator(source: "cluster \(cluster) {}") }
+    }
+
+    // MARK: Mistakes
 
     @Test(arguments: [
         ClusterNotes(source: "Fun", doc: ""),
