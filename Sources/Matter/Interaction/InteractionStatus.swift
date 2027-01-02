@@ -29,3 +29,8 @@ public struct InteractionStatus: RawRepresentable, Error, Hashable, Sendable, Cu
 
     public var description: String { "status 0x" + rawValue.paddedHex }
 }
+
+extension InteractionStatus: TLVConvertible {
+    public var tlv: TLVValue { rawValue.tlv }
+    public init(tlv: TLVValue) throws(TLVError) { self.init(rawValue: try tlv.unsigned()) }
+}

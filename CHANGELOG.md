@@ -3,7 +3,12 @@
 ## Unreleased
 
 - `MatterClusters` is a new product, for the clusters that the protocol itself doesn't use: an app that doesn't import it
-  [doesn't pay for them](docs/where-clusters-live.md). It starts with `FixedLabel` and `UserLabel`.
+  [doesn't pay for them](docs/where-clusters-live.md). It has what any node can have, besides its function: the power
+  source, the language and units, the clock, the diagnostics, the labels, the software updates, the bindings, the actions
+  and the scenes of a bridge, and how a node sleeps. `ScenesManagement` and `Groupcast` are provisional in Matter itself.
+- `AccessControl`, `GeneralCommissioning`, `AdministratorCommissioning`, `OperationalCredentials` and `GroupKeyManagement`
+  are new in `Matter`: who may do what on a node, and the fabrics it belongs to.
+- `EpochSeconds` and `EpochMicroseconds` are the dates of the protocol, and give a `MatterDate`.
 - `OnOff`, `LevelControl` and `ColorControl` are generated from the Matter SDK's own description, and complete: the
   finer hue, the color loop, the primaries, the frequency and the times of turning on and off are new. What they had
   keeps its name.

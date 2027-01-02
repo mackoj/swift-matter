@@ -1,23 +1,16 @@
 // Commissions one of the SDK's example lights and uses it.
 //
-//     interop-controller <setup code> [groups | resume | bridge]
+//     interop-controller <setup code> [groups | resume | bridge | clusters | sleepy | provider]
 //
 // With `groups`, it commands the light as a member of a group instead. With `resume`, it comes back to the light after
 // a restart, which the standard input announces with a line. With `bridge`, it looks at what is behind a bridge.
+// With `clusters`, it reads the clusters that any node can have, `sleepy` the one of a node that sleeps, and `provider`
+// asks for new software.
 import Foundation
 import Matter
+import MatterClusters
 import MatterNIO
 import MatterTestCredentials
-
-enum AccessControl: Cluster {
-    static let id: ClusterID = 0x001f
-    static let list = Attribute<[TLVValue]>(0x0000)
-}
-
-enum GroupKeyManagement: Cluster {
-    static let id: ClusterID = 0x003f
-    static let groupKeyMap = Attribute<[TLVValue]>(0x0000)
-}
 
 actor MemoryStorage: MatterStorage {
     private var bytes: [UInt8]?
@@ -42,6 +35,10 @@ func exploreBridge(_ bridge: MatterNode, _ controller: MatterController) async t
     }
     let aggregator = endpoints.first { $0.deviceTypes.contains { $0.id == 0x000e } }
     try check(endpoints.contains { $0.parent == aggregator?.id && $0.clusters.contains(OnOff.id) }, "find the lights")
+    // Not the rest: the SDK's bridge can't tell all of its power sources, and then says nothing at all.
+    let bridged = AttributePath(cluster: BridgedDeviceBasicInformation.id)
+    try check(
+        try await readNodeClusters(of: bridge, bridged) == [BridgedDeviceBasicInformation.id], "read bridged devices")
     var changes = bridge.endpoints().makeAsyncIterator()
     try check(try await changes.next() == endpoints, "follow the endpoints")
     await controller.stop()
@@ -56,6 +53,20 @@ func run() async throws {
         code: CommandLine.arguments[1], attestation: MatterTestCredentials.attestationPolicy)
     print("ok commission, with attestation")
     if CommandLine.arguments.last == "bridge" { return try await exploreBridge(light, controller) }
+    if CommandLine.arguments.last == "clusters" {
+        let missing = clustersOfAnyNode.subtracting(try await readNodeClusters(of: light))
+        try check(missing.isEmpty, "read the clusters of any node")
+        try await useNodeCommands(light)
+        return await controller.stop()
+    }
+    if CommandLine.arguments.last == "sleepy" {
+        try check(try await readNodeClusters(of: light).contains(IcdManagement.id), "read how a node sleeps")
+        return await controller.stop()
+    }
+    if CommandLine.arguments.last == "provider" {
+        try await askForSoftware(light)
+        return await controller.stop()
+    }
     if CommandLine.arguments.last == "groups" { return try await useGroups(light, controller) }
     if CommandLine.arguments.last == "resume" { return try await comeBack(to: light, controller) }
 
@@ -124,14 +135,11 @@ func run() async throws {
     } catch NodeError.refused(.unsupportedEndpoint, _) { print("ok refusal") }
 
     // The list of who may do what, with an entry added.
-    let list = AccessControl.list
+    let list = AccessControl.acl
     let entries = try await light.read(list, endpoint: 0)
-    let viewer = TLVValue.structure([
-        TLVElement(tag: .context(1), value: .uint(1)), TLVElement(tag: .context(2), value: .uint(2)),
-        TLVElement(tag: .context(3), value: .array([.uint(7)])), TLVElement(tag: .context(4), value: .null),
-    ])
+    let viewer = AccessControl.Entry(privilege: .view, authMode: .certificate, subjects: [7])
     // The light tells of each entry that changes.
-    let accessChanges = EventPath(endpoint: 0, cluster: 0x001f, event: 0x0000)
+    let accessChanges = EventPath.event(AccessControl.AccessControlEntryChanged.self, endpoint: 0)
     let known = try await light.readEvents([accessChanges]).count
     try check(known > 0, "read events")
     var changes = light.updates(of: [], events: [accessChanges]).makeAsyncIterator()
@@ -140,7 +148,9 @@ func run() async throws {
     }
     print("ok subscribe to events")
     try await light.write(list, entries + [viewer], endpoint: 0)
-    guard case .events(let news)? = await changes.next(), try news[0].result.get().fields[3] != nil else {
+    guard case .events(let news)? = await changes.next(),
+        try news[0].result.get().value(as: AccessControl.AccessControlEntryChanged.self).changeType == .removed
+    else {
         throw Failure(step: "report of an event")
     }
     print("ok report of an event")
@@ -177,7 +187,7 @@ func comeBack(to light: MatterNode, _ controller: MatterController) async throws
 
 /// One message commands a group, and nothing answers it.
 func useGroups(_ light: MatterNode, _ controller: MatterController) async throws {
-    let accessControlList = AccessControl.list
+    let accessControlList = AccessControl.acl
     let entries = try await light.read(accessControlList, endpoint: 0)
     var values = light.values(of: OnOff.onOff, endpoint: 1).makeAsyncIterator()
     let isOn = try await values.next()

@@ -16,7 +16,7 @@ extension MatterDevice {
 @Suite(.serialized, .timeLimit(.minutes(1))) struct ConformanceTests {
     private static let general: ClusterID = 0x0030
     private static let credentials: ClusterID = 0x003e
-    private static let accessControlList = AccessControl.list
+    private static let accessControlList = AccessControl.Attribute<[TLVValue]>(AccessControl.acl.id)
 
     /// A session opened with the setup code, before the device has a fabric.
     private func newcomer(_ home: Home) async throws -> (client: InteractionClient, controller: MatterController) {
@@ -83,10 +83,10 @@ extension MatterDevice {
         try await commissioning.join(controller.authority, as: 42, policy: policy)
 
         // Then
-        let roots = OperationalCredentials.Attribute<[TLVValue]>(0x0004)
+        let roots = OperationalCredentials.trustedRootCertificates
         #expect(
-            try await client.read([AttributePath(roots, endpoint: 0)])[0].value(as: [TLVValue].self)
-                == [.bytes(controller.authority.fabric.root.encoded)])
+            try await client.read([AttributePath(roots, endpoint: 0)])[0].value(as: [OctetString].self)
+                == [OctetString(controller.authority.fabric.root.encoded)])
     }
 
     /// TC_OPCREDS_3_4

@@ -294,7 +294,7 @@ import Testing
 | Product | |
 |---|---|
 | `Matter` | The protocol. No I/O: it takes a `MatterTransport`, a `MatterDiscovery` and a `MatterStorage`. |
-| `MatterClusters` | More clusters, typed. Apart, [for their time and size](docs/where-clusters-live.md). |
+| `MatterClusters` | More clusters, typed: the battery, the clock, the language, the diagnostics, the scenes… Apart, [for their time and size](docs/where-clusters-live.md). |
 | `MatterNIO` | UDP and mDNS, on SwiftNIO. |
 | `MatterTestCredentials` | The SDK's public test certificates, for development. |
 | `MatterTesting` | A network, a discovery and a storage in memory, to test an app without a device. |
@@ -317,7 +317,8 @@ encodings against the vectors of the specification and the SDK.
 
 `Interop/run.sh` runs them against the [SDK](https://github.com/project-chip/connectedhomeip)'s own programs, in Linux
 containers: `chip-tool` commissions and uses our device, and our controller commissions and uses `chip-lighting-app`, and
-commands `chip-all-clusters-minimal-app` in a group. Apple Home, Google Home, Home Assistant and store-bought devices have not been tried yet.
+commands `chip-all-clusters-minimal-app` in a group. It also reads each of the clusters that any node can have from one of
+the SDK's programs, and checks that nothing is lost on the way. Apple Home, Google Home, Home Assistant and store-bought devices have not been tried yet.
 
 `Interop/run.sh certification` runs the SDK's certification tests, `TC_*.py` and some `Test_TC_*.yaml`, against our device.
 It takes half an hour; name some tests to run only those. [`Interop/certification.sh`](Interop/certification.sh) lists them, and says

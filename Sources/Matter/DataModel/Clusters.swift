@@ -332,6 +332,7 @@ public enum BasicInformation: Cluster {
     public static let softwareVersion = Attribute<UInt32>(0x0009)
     public static let softwareVersionString = Attribute<String>(0x000a)
     public static let serialNumber = Attribute<String>(0x000f)
+    static let capabilityMinima = Attribute<TLVValue>(0x0013)
 
     /// The node started.
     public struct StartUp: ClusterEvent {

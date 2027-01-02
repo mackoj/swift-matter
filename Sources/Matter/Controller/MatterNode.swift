@@ -77,7 +77,7 @@ public struct MatterNode: Sendable {
     /// How many paths the node takes. It is asked once.
     func limits() async throws(NodeError) -> PathLimits {
         if let known = await controller.limits[id] { return known }
-        let path = AttributePath(endpoint: 0, cluster: BasicInformation.id, attribute: 0x0013)
+        let path = AttributePath(BasicInformation.capabilityMinima, endpoint: 0)
         let value: TLVValue? = try await use { try await $0.read([path]).first?.result.get() }
         let limits: PathLimits
         do { limits = try value.map(PathLimits.init) ?? .least } catch { throw NodeError(error) }
@@ -254,22 +254,20 @@ public struct MatterNode: Sendable {
         let discriminator = Discriminator.random()
         let verifier: PasscodeVerifier
         do { verifier = try PasscodeVerifier(passcode: passcode) } catch { throw NodeError(error) }
-        let fields = TLVValue.fields([
-            0: .uint(UInt64(clamping: duration.components.seconds)), 1: .bytes(verifier.serialized),
-            2: discriminator.rawValue.tlv, 3: verifier.iterations.tlv, 4: .bytes(verifier.salt),
-        ])
-        _ = try await invoke(CommandPath(endpoint: 0, cluster: 0x003c, command: 0x00), fields: fields, isTimed: true)
+        try await invoke(
+            AdministratorCommissioning.OpenCommissioningWindow(
+                duration: WholeSeconds(duration), verifier: OctetString(verifier.serialized),
+                discriminator: discriminator.rawValue, iterations: verifier.iterations,
+                salt: OctetString(verifier.salt)),
+            endpoint: 0)
         return SetupPayload(passcode: passcode, discriminator: discriminator)
     }
 
     /// Makes the node leave the fabric.
     public nonisolated(nonsending) func remove() async throws(NodeError) {
         let index = try await read(OperationalCredentials.currentFabricIndex, endpoint: 0)
-        let response = try await invoke(
-            CommandPath(endpoint: 0, cluster: 0x003e, command: 0x0a), fields: .fields([0: index.tlv]))
-        let code: UInt8?
-        do { code = try response?.field(0).unsigned() } catch { throw NodeError(error) }
-        guard code == 0 else { throw .refused(.failure, clusterCode: code) }
+        let status = try await invoke(OperationalCredentials.RemoveFabric(fabricIndex: index), endpoint: 0).status
+        guard status == .ok else { throw .refused(.failure, clusterCode: status.rawValue) }
     }
 }
 

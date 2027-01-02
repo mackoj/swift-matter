@@ -88,9 +88,57 @@ public struct MatterDate: Hashable, Sendable, Comparable {
     public init(since1970: Duration) { self.since1970 = since1970 }
 
     /// - Parameter seconds: since 2000-01-01T00:00:00Z, as certificates count.
-    init(epochSeconds seconds: UInt32) { since1970 = .seconds(946_684_800 + Int64(seconds)) }
+    init(epochSeconds seconds: UInt32) { since1970 = .epoch2000 + .seconds(Int64(seconds)) }
 
     public static func < (a: Self, b: Self) -> Bool { a.since1970 < b.since1970 }
+}
+
+/// A date to a second, as the protocol sends it: ``MatterDate`` is for the app.
+public struct EpochSeconds: TLVConvertible, Comparable {
+    /// Seconds since 2000-01-01T00:00:00Z.
+    public var rawValue: UInt32
+
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+    /// The nearest date the protocol can tell, from 2000 to 2136.
+    public init(_ date: MatterDate) { rawValue = .nearest(to: (date.since1970 - .epoch2000) / .seconds(1)) }
+
+    public var date: MatterDate { MatterDate(since1970: .epoch2000 + .seconds(Int64(rawValue))) }
+
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    public var tlv: TLVValue { rawValue.tlv }
+    public init(tlv: TLVValue) throws(TLVError) { rawValue = try tlv.unsigned() }
+}
+
+/// A date to a microsecond, as the protocol sends it: ``MatterDate`` is for the app.
+public struct EpochMicroseconds: TLVConvertible, Comparable {
+    /// Microseconds since 2000-01-01T00:00:00Z.
+    public var rawValue: UInt64
+
+    public init(rawValue: UInt64) { self.rawValue = rawValue }
+
+    /// The nearest date the protocol can tell, never before 2000.
+    public init(_ date: MatterDate) {
+        let (seconds, attoseconds) = (date.since1970 - .epoch2000).components
+        rawValue = UInt64(clamping: seconds).multipliedClamping(by: 1_000_000)
+        if seconds >= 0, rawValue < .max { rawValue += UInt64(clamping: attoseconds / 1_000_000_000_000) }
+    }
+
+    public var date: MatterDate {
+        let (seconds, microseconds) = rawValue.quotientAndRemainder(dividingBy: 1_000_000)
+        return MatterDate(since1970: .epoch2000 + .seconds(Int64(seconds)) + .microseconds(Int64(microseconds)))
+    }
+
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    public var tlv: TLVValue { rawValue.tlv }
+    public init(tlv: TLVValue) throws(TLVError) { rawValue = try tlv.unsigned() }
+}
+
+extension UInt64 {
+    fileprivate func multipliedClamping(by factor: UInt64) -> UInt64 {
+        let (product, overflow) = multipliedReportingOverflow(by: factor)
+        return overflow ? .max - factor : product
+    }
 }
 
 extension FixedWidthInteger {
@@ -102,6 +150,9 @@ extension FixedWidthInteger {
 }
 
 extension Duration {
+    /// From 1970 to 2000, where the protocol counts from.
+    static let epoch2000 = Duration.seconds(946_684_800)
+
     /// Saturates: a negative duration gives 0.
     var wholeMilliseconds: UInt32 { .nearest(to: self / .milliseconds(1)) }
 }

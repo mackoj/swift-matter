@@ -1,14 +1,3 @@
-enum AccessControl: Cluster {
-    static let id: ClusterID = 0x001f
-    static let list = Attribute<[TLVValue]>(0x0000)
-}
-
-enum GroupKeyManagement: Cluster {
-    static let id: ClusterID = 0x003f
-    static let groupKeyMap = Attribute<[TLVValue]>(0x0000)
-    static let groupTable = Attribute<[TLVValue]>(0x0001)
-}
-
 /// A group of lights, plugs… that one message commands together.
 public struct MatterGroup: Hashable, Sendable {
     public let id: GroupID
@@ -147,18 +136,16 @@ public actor MatterGroups {
     public func add(_ node: MatterNode, endpoint: EndpointID, to group: MatterGroup) async throws {
         let secret = try secret(of: group)
         // The key is good from the first microsecond of 2000, the earliest allowed: devices need no clock.
-        let keySet = TLVValue.fields([
-            0: secret.keySet.tlv, 1: .uint(0), 2: .bytes(secret.epochKey), 3: .uint(1), 4: .null, 5: .null, 6: .null,
-            7: .null,
-        ])
-        _ = try await node.invoke(
-            CommandPath(endpoint: 0, cluster: GroupKeyManagement.id, command: 0x00), fields: .fields([0: keySet]))
+        let keySet = GroupKeyManagement.KeySet(
+            keySetID: secret.keySet, epochKey0: OctetString(secret.epochKey),
+            epochStartTime0: EpochMicroseconds(rawValue: 1))
+        try await node.invoke(GroupKeyManagement.KeySetWrite(keySet: keySet), endpoint: 0)
         let map = try await node.read(GroupKeyManagement.groupKeyMap, endpoint: 0)
-        if !map.contains(where: { $0[1] == group.id.tlv && $0[2] == secret.keySet.tlv }) {
-            let entry = TLVValue.fields([1: group.id.tlv, 2: secret.keySet.tlv])
+        if !map.contains(where: { $0.group == group.id && $0.keySetID == secret.keySet }) {
+            let entry = GroupKeyManagement.KeyMap(group: group.id, keySetID: secret.keySet)
             try await node.write(GroupKeyManagement.groupKeyMap, map + [entry], endpoint: 0)
         }
-        try await changeAccess(of: node) { try Self.granting(group.id, in: $0) }
+        try await changeAccess(of: node) { Self.granting(group.id, in: $0) }
         let response = try await node.invoke(Groups.AddGroup(group: group.id, name: group.name), endpoint: endpoint)
         guard response.status == .success else { throw NodeError.refused(response.status, clusterCode: nil) }
     }
@@ -171,60 +158,56 @@ public actor MatterGroups {
             throw NodeError.refused(response.status, clusterCode: nil)
         }
         guard
-            try await !node.read(GroupKeyManagement.groupTable, endpoint: 0).contains(where: { $0[1] == group.id.tlv })
+            try await !node.read(GroupKeyManagement.groupTable, endpoint: 0).contains(where: { $0.id == group.id })
         else {
             return
         }
-        try await changeAccess(of: node) { try Self.revoking(group.id, in: $0) }
+        try await changeAccess(of: node) { Self.revoking(group.id, in: $0) }
         do {
-            _ = try await node.invoke(
-                CommandPath(endpoint: 0, cluster: GroupKeyManagement.id, command: 0x03),
-                fields: .fields([0: secret.keySet.tlv]))
+            try await node.invoke(GroupKeyManagement.KeySetRemove(keySetID: secret.keySet), endpoint: 0)
         } catch NodeError.refused(.notFound, _) {
             // An earlier call got this far.
         }
     }
 
-    private func changeAccess(of node: MatterNode, _ change: ([TLVValue]) throws -> [TLVValue]) async throws {
-        let old = try await node.read(AccessControl.list, endpoint: 0)
-        let new = try change(old)
-        if new != old { try await node.write(AccessControl.list, new, endpoint: 0) }
+    private func changeAccess(
+        of node: MatterNode, _ change: ([AccessControl.Entry]) -> [AccessControl.Entry]
+    ) async throws {
+        let old = try await node.read(AccessControl.acl, endpoint: 0)
+        let new = change(old)
+        if new != old { try await node.write(AccessControl.acl, new, endpoint: 0) }
     }
 
-    /// Whether an entry is one that `granting` makes: groups that may operate the whole device.
-    private static func isForGroups(_ entry: AccessControlEntry) -> Bool {
-        entry.mode == AccessControlEntry.groupMode && entry.privilege == .operate && entry.targets.isEmpty
-            && !entry.subjects.isEmpty
+    /// The subjects of an entry that `granting` makes: groups that may operate the whole device.
+    private static func groups(of entry: AccessControl.Entry) -> [NodeID]? {
+        guard entry.authMode == .group, entry.privilege == .operate, (entry.targets ?? []).isEmpty,
+            let subjects = entry.subjects, !subjects.isEmpty
+        else { return nil }
+        return subjects
     }
 
     /// Groups share an entry, since a device may take four only.
-    static func granting(_ group: GroupID, in list: [TLVValue]) throws -> [TLVValue] {
+    static func granting(_ group: GroupID, in list: [AccessControl.Entry]) -> [AccessControl.Entry] {
         let subject = NodeID(rawValue: UInt64(group.rawValue))
+        let groups = list.map(groups(of:))
+        if groups.contains(where: { $0?.contains(subject) ?? false }) { return list }
         var list = list
-        let entries = try list.map { try AccessControlEntry(tlv: $0, fabric: 0) }
-        if entries.contains(where: { isForGroups($0) && $0.subjects.contains(subject) }) { return list }
-        if let position = entries.firstIndex(where: { isForGroups($0) && $0.subjects.count < maximumSubjects }) {
-            var entry = entries[position]
-            entry.subjects.append(subject)
-            list[position] = entry.tlv
+        if let position = groups.firstIndex(where: { $0.map { $0.count < maximumSubjects } ?? false }) {
+            list[position].subjects?.append(subject)
         } else {
-            list.append(
-                AccessControlEntry(
-                    fabric: 0, privilege: .operate, mode: AccessControlEntry.groupMode, subjects: [subject],
-                    targets: []
-                ).tlv)
+            list.append(AccessControl.Entry(privilege: .operate, authMode: .group, subjects: [subject]))
         }
         return list
     }
 
-    static func revoking(_ group: GroupID, in list: [TLVValue]) throws -> [TLVValue] {
+    static func revoking(_ group: GroupID, in list: [AccessControl.Entry]) -> [AccessControl.Entry] {
         let subject = NodeID(rawValue: UInt64(group.rawValue))
-        return try list.compactMap { item in
-            var entry = try AccessControlEntry(tlv: item, fabric: 0)
-            guard isForGroups(entry), entry.subjects.contains(subject) else { return item }
-            entry.subjects.removeAll { $0 == subject }
+        return list.compactMap { entry in
+            guard let subjects = groups(of: entry), subjects.contains(subject) else { return entry }
+            var entry = entry
+            entry.subjects = subjects.filter { $0 != subject }
             // Without a subject, an entry is for every group.
-            return entry.subjects.isEmpty ? nil : entry.tlv
+            return entry.subjects == [] ? nil : entry
         }
     }
 

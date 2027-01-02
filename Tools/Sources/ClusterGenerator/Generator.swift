@@ -94,7 +94,7 @@ struct ClusterWriter {
             document([note?.doc, facts(about: attribute)].compactMap(\.self).joined(separator: " "))
             let isNullable = attribute.qualities.contains("nullable")
             write(
-                "public static let \(Self.escaped(Self.lowerCamel(attribute.name))) = "
+                "public static let \(Self.escaped(note?.name ?? Self.lowerCamel(attribute.name))) = "
                     + "Attribute<\(type)\(isNullable ? "?" : "")>(\(hex(attribute.id, digits: 4)))")
         }
     }
@@ -126,7 +126,7 @@ struct ClusterWriter {
         write("public struct \(command.name): \(isFieldless ? "FieldlessCommand" : "ClusterCommand") {")
         if answers {
             // A command of this name would hide the response.
-            write("public typealias Response = \(cluster.name).\(command.response)", at: 2)
+            write("public typealias Response = \(cluster.name).\(typeName(command.response))", at: 2)
             need(command.response)
         } else if !isFieldless {
             write("public typealias Response = NoFields", at: 2)
@@ -189,7 +189,7 @@ struct ClusterWriter {
             write("}")
         } else {
             let structure = try structure(name)
-            document(note?.doc ?? (structure.responseID == nil ? "The fields of \(words)." : "The answer \(words)."))
+            document(note?.doc ?? (structure.responseID == nil ? "The fields of \(words)." : "What the node answers."))
             write("public struct \(swiftName): TLVConvertible {")
             try members(of: structure.fields, notes: note?.fields ?? [:], common: [:])
             write("}")
@@ -290,9 +290,10 @@ struct ClusterWriter {
         var members: [Member] = []
         for field in fields {
             let note = notes[field.name]?.completed(by: common[field.name]) ?? common[field.name] ?? FieldNote()
-            // Left out of what belongs to another fabric, and of what a client writes.
+            // A client leaves it out of what it writes. The fields that are sensitive to the fabric are always there, since
+            // the library only asks for what belongs to its own.
             let isIndex = field.id == 254 && field.name == "fabricIndex"
-            let isOptional = isIndex || !field.qualities.isDisjoint(with: ["optional", "fabric_sensitive"])
+            let isOptional = isIndex || note.mayBeMissing || field.qualities.contains("optional")
             let isNullable = field.qualities.contains("nullable")
             var (type, isNarrow) = ("Bool", false)
             if note.form == .value { (type, isNarrow) = try swiftType(of: field, override: note.type) }
@@ -356,6 +357,8 @@ struct ClusterWriter {
         "vendor_id": "VendorID", "endpoint_no": "EndpointID", "cluster_id": "ClusterID", "attrib_id": "AttributeID",
         "command_id": "CommandID", "event_id": "EventID", "devtype_id": "DeviceTypeID", "node_id": "NodeID",
         "group_id": "GroupID", "fabric_idx": "FabricIndex", "fabric_id": "FabricID",
+        "epoch_s": "EpochSeconds", "epoch_us": "EpochMicroseconds",
+        "systime_us": "UInt64", "status": "InteractionStatus",
     ]
 
     /// The type without its optionals, and whether the field is narrower than it.
@@ -501,10 +504,11 @@ struct ClusterWriter {
         return name.first?.isNumber == true ? "_" + name : name
     }
 
-    /// Lowers the capitals at the start, but for one that starts the next word: `WiFi`, `URLPath`, `XY`.
+    /// Lowers the capitals at the start, but for one that starts the next word: `WiFi`, `URLPath`, `XY`, `CR2`.
     static func lowerCamel(_ name: String) -> String {
         let capitals = name.prefix { $0.isUppercase }.count
-        let count = capitals > 1 && capitals < name.count ? capitals - 1 : capitals
+        let startsWord = name.dropFirst(capitals).first?.isLowercase == true
+        let count = capitals > 1 && startsWord ? capitals - 1 : capitals
         return name.prefix(count).lowercased() + name.dropFirst(count)
     }
 

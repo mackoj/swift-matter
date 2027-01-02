@@ -35,11 +35,13 @@ struct ValueNote: ExpressibleByStringLiteral {
 
 struct AttributeNote: ExpressibleByStringLiteral {
     var doc: String?
+    var name: String?
     /// The Swift type, without the `?` of a nullable value.
     var type: String?
 
-    init(_ doc: String? = nil, type: String? = nil) {
+    init(_ doc: String? = nil, name: String? = nil, type: String? = nil) {
         self.doc = doc
+        self.name = name
         self.type = type
     }
     init(stringLiteral doc: String) { self.doc = doc }
@@ -75,6 +77,8 @@ struct FieldNote {
     var isUnlabeled = false
     /// The initializer takes it after the others.
     var comesLast = false
+    /// A device may leave it out, whatever the description says.
+    var mayBeMissing = false
     var form = Form.value
 
     static let zero = FieldNote(form: .zero)
@@ -86,6 +90,7 @@ struct FieldNote {
             doc: doc ?? other.doc, name: name ?? other.name, type: type ?? other.type,
             initial: initial ?? other.initial,
             isUnlabeled: isUnlabeled || other.isUnlabeled, comesLast: comesLast || other.comesLast,
+            mayBeMissing: mayBeMissing || other.mayBeMissing,
             form: form == .value ? other.form : form)
     }
 }

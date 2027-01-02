@@ -5,9 +5,9 @@ import Testing
 @testable import Matter
 
 private let keyManagement = GroupKeyManagement.id
-private let groupKeyMap = GroupKeyManagement.groupKeyMap
-private let groupTable = GroupKeyManagement.groupTable
-private let accessControlList = AccessControl.list
+private let groupKeyMap = GroupKeyManagement.Attribute<[TLVValue]>(GroupKeyManagement.groupKeyMap.id)
+private let groupTable = GroupKeyManagement.Attribute<[TLVValue]>(GroupKeyManagement.groupTable.id)
+private let accessControlList = AccessControl.Attribute<[TLVValue]>(AccessControl.acl.id)
 
 /// Waits for a state that a message without an answer brings.
 func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
@@ -247,15 +247,15 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
         let home = Home()
         let (device, node, groups, group) = try await member(of: home)
         #expect(try await hears(device, groups, group))
-        let list = try await node.read(accessControlList, endpoint: 0)
+        let list = try await node.read(AccessControl.acl, endpoint: 0)
 
         // When
-        try await node.write(accessControlList, try MatterGroups.revoking(group.id, in: list), endpoint: 0)
+        try await node.write(AccessControl.acl, MatterGroups.revoking(group.id, in: list), endpoint: 0)
 
         // Then
         #expect(try await !hears(device, groups, group))
         // An operator manages nothing.
-        try await node.write(accessControlList, list, endpoint: 0)
+        try await node.write(AccessControl.acl, list, endpoint: 0)
         try await groups.invoke(Groups.RemoveAllGroups(), on: group)
         #expect(try await hears(device, groups, group))
     }

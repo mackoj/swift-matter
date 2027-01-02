@@ -82,12 +82,11 @@ struct ClusterGeneratorTests {
 
     @Test func aFieldMayBeAbsentNullOrHidden() throws {
         let fan = try fan()
-        // Another fabric's entries come without the sensitive fields.
-        #expect(fan.contains("public var node: NodeID?\n"))
+        #expect(fan.contains("public var node: NodeID\n"))
         #expect(fan.contains("public var fabricIndex: FabricIndex?\n"))
         #expect(fan.contains("public var weight: UInt8??\n"))
         #expect(fan.contains("weight = if let value = tlv[2] { .some(try UInt8?(tlv: value)) } else { nil }"))
-        #expect(fan.contains("1: node?.tlv, 2: weight?.tlv, 3: shared.tlv, 254: fabricIndex?.tlv"))
+        #expect(fan.contains("1: node.tlv, 2: weight?.tlv, 3: shared.tlv, 254: fabricIndex?.tlv"))
     }
 
     @Test func aCommandSaysItsResponseAndWhetherItIsTimed() throws {
@@ -121,6 +120,21 @@ struct ClusterGeneratorTests {
         let fan = try fan(notes)
         #expect(fan.contains("public init(_ direction: Airflow, time: TenthsOfSecond = .zero) {"))
         #expect(fan.contains("1: min(time.rawValue, 255).tlv"))
+    }
+
+    @Test func aCommandFollowsTheNameOfItsResponse() throws {
+        let types = ["SpinResponse": TypeNote(name: "Turned", fields: ["speed": .init(mayBeMissing: true)])]
+        let fan = try fan(ClusterNotes(source: "Fan", doc: "A fan.", types: types))
+        #expect(fan.contains("public typealias Response = Fan.Turned\n"))
+        #expect(fan.contains("public struct Turned: TLVConvertible {"))
+        #expect(fan.contains("public var speed: UInt8?\n"))
+    }
+
+    @Test(arguments: [
+        ("WiFi", "wiFi"), ("URLPath", "urlPath"), ("XY", "xy"), ("CR2", "cr2"), ("LR932", "lr932"), ("Blue", "blue"),
+    ])
+    func abbreviationsStartInLowercase(name: String, expected: String) {
+        #expect(ClusterWriter.lowerCamel(name) == expected)
     }
 
     @Test func aClusterOutsideMatterImportsIt() throws {
