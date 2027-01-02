@@ -14,6 +14,10 @@
 - It also has the 15 clusters of energy, such as `ElectricalPowerMeasurement`, `EnergyEvse`, `WaterHeaterManagement` and
   `CommodityTariff`. Those of water heaters, preferences, prices, tariffs, meters, the grid and
   `DeviceEnergyManagementMode` are provisional in Matter itself.
+- It also has the 31 clusters of televisions, cameras, network gear, shared fabrics and TLS certificates, such as
+  `MediaPlayback`, `ContentLauncher`, `CameraAvStreamManagement`, `WiFiNetworkManagement` and `JointFabricDatastore`. They
+  are types to read, write and command with: the library has no TCP and no WebRTC, so it can't get the pictures of a
+  camera. `ContentControl` and `JointFabricAdministrator` are provisional in Matter itself.
 - Their numbers have a unit: `Pressure`, `Flow`, `Illuminance`, `ElapsedSeconds`, `Money`, and for electricity `Voltage`,
   `ElectricCurrent`, `Power`, `Energy`, `Frequency` and those of reactive and apparent power.
 - `AccessControl`, `GeneralCommissioning`, `AdministratorCommissioning`, `OperationalCredentials` and `GroupKeyManagement`

@@ -7,7 +7,9 @@ source /interop/network.sh
 # against <light> [<mode> [<option of the light>…]]
 against() {
     local app="$1" light result=0
-    "/root/$app" "${@:3}" --KVS "/tmp/$app" --discriminator 3840 --passcode 20202021 >/tmp/light.log 2>&1 &
+    # The television stops when its input does.
+    "/root/$app" "${@:3}" --KVS "/tmp/$app" --discriminator 3840 --passcode 20202021 \
+        < <(sleep 90) >/tmp/light.log 2>&1 &
     light=$!
     sleep 2
     timeout 90 stdbuf -oL /interop/.build/linux/bin/interop-controller 34970112332 ${2:+"$2"} || result=1
@@ -34,6 +36,11 @@ against all-devices-app sensor --device ambient-context-sensor:1
 against chip-evse-app car
 against matter-water-heater-app water
 against chip-energy-gateway-app grid
+against chip-tv-app television
+against chip-camera-app camera
+against matter-network-manager-app router
+against jfa-app administrator
+against fabric-bridge-app aggregator
 cat >/tmp/software.json <<'JSON'
 {"deviceSoftwareVersionModel": [{
     "vendorId": 65521, "productId": 32768, "softwareVersion": 2, "softwareVersionString": "2.0", "cDVersionNumber": 1,
