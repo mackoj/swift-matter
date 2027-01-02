@@ -5,7 +5,7 @@ public struct Generator {
     /// - Parameter source: the text of `controller-clusters.matter`.
     public init(source: String) throws { description = try Parser.parse(source) }
 
-    /// The files of the library's clusters, by name.
+    /// The files of the library's clusters, by path: `Matter/OnOff.swift`.
     public func files() throws -> [String: String] { try files(Self.notes) }
 
     func files(_ notes: [ClusterNotes]) throws -> [String: String] {
@@ -15,7 +15,7 @@ public struct Generator {
                 throw GeneratorError("there is no cluster \(notes.source)")
             }
             var writer = try ClusterWriter(cluster, shared: description.types, notes: notes)
-            files["\(cluster.name).swift"] = try writer.file()
+            files["\(notes.module.rawValue)/\(cluster.name).swift"] = try writer.file()
         }
         return files
     }
@@ -54,6 +54,7 @@ struct ClusterWriter {
             "// That description is Copyright (c) Project CHIP Authors, under the Apache License 2.0: see LICENSE-APACHE.",
             "",
         ]
+        if notes.module != .matter { lines += ["public import Matter", ""] }
         document(notes.doc, at: 0)
         write("public enum \(cluster.name): Cluster {", at: 0)
         write("public static let id: ClusterID = \(hex(cluster.id, digits: 4))")
@@ -151,7 +152,9 @@ struct ClusterWriter {
         let note = notes.events[event.name]
         write("")
         document(note?.doc ?? "The event \(Self.words(event.name)).")
-        write("public struct \(event.name): ClusterEvent {")
+        // A command can have the same name.
+        let isTaken = cluster.commands.contains { $0.name == event.name }
+        write("public struct \(event.name)\(isTaken ? "Event" : ""): ClusterEvent {")
         write("public typealias Cluster = \(qualifiedCluster)", at: 2)
         write("public static let id: EventID = \(hex(event.id, digits: 2))", at: 2)
         write("public static let priority = EventPriority.\(event.priority)", at: 2)
@@ -162,7 +165,7 @@ struct ClusterWriter {
     /// A command can have the name of its cluster, as in Identify.
     private var qualifiedCluster: String {
         let names = cluster.commands.map(\.name) + cluster.events.map(\.name)
-        return names.contains(cluster.name) ? "Matter.\(cluster.name)" : cluster.name
+        return names.contains(cluster.name) ? "\(notes.module.rawValue).\(cluster.name)" : cluster.name
     }
 
     // MARK: Types
@@ -394,7 +397,21 @@ struct ClusterWriter {
         if let other = note?.sameAs { return typeName(other) }
         if let name = note?.name { return name }
         let suffix = ["Enum", "Bitmap", "Struct"].first { name.hasSuffix($0) && name.count > $0.count }
-        return String(name.dropLast(suffix?.count ?? 0))
+        let short = String(name.dropLast(suffix?.count ?? 0))
+        // Swift keeps this name for itself.
+        if short == "Type" { return "Kind" }
+        return takenNames.contains(short) ? name : short
+    }
+
+    /// The names that a type can't have without its suffix, since something else in the cluster has them.
+    private var takenNames: Set<String> {
+        let types = Array(enums.keys) + Array(bitmaps.keys) + Array(structs.keys)
+        let short = types.compactMap { name in
+            ["Enum", "Bitmap", "Struct"].first { name.hasSuffix($0) }.map { String(name.dropLast($0.count)) }
+        }
+        let twice = Dictionary(grouping: short) { $0 }.filter { $0.value.count > 1 }.keys
+        return Set(cluster.commands.map(\.name) + cluster.events.map(\.name)).union(twice)
+            .union([cluster.name, "Features", "Attribute"])
     }
 
     // MARK: Checks

@@ -14,6 +14,8 @@ let package = Package(
         // The Matter protocol, both as a controller and as a device. No Foundation and no I/O: a transport and a
         // discovery are passed in.
         .library(name: "Matter", targets: ["Matter"]),
+        // The clusters that the protocol itself doesn't use, typed. Apart, since they cost time and size.
+        .library(name: "MatterClusters", targets: ["MatterClusters"]),
         // UDP and mDNS for `Matter`, on SwiftNIO.
         .library(name: "MatterNIO", targets: ["MatterNIO"]),
         // The Matter SDK's public test attestation certificates, for development only.
@@ -37,6 +39,7 @@ let package = Package(
             ],
             swiftSettings: strictSettings
         ),
+        .target(name: "MatterClusters", dependencies: ["Matter"], swiftSettings: strictSettings),
         .target(
             name: "MatterNIO",
             dependencies: [
@@ -53,7 +56,8 @@ let package = Package(
         .testTarget(
             name: "MatterTests",
             dependencies: [
-                "Matter", "MatterTestCredentials", "MatterTesting", .product(name: "Crypto", package: "swift-crypto"),
+                "Matter", "MatterClusters", "MatterTestCredentials", "MatterTesting",
+                .product(name: "Crypto", package: "swift-crypto"),
             ],
             swiftSettings: strictSettings
         ),

@@ -3,6 +3,7 @@ enum Budget {
     /// The modules that each target may import.
     static let imports: [String: Set<String>] = [
         "Matter": ["Crypto", "CryptoExtras", "SPAKE2Plus"],
+        "MatterClusters": ["Matter"],
         "MatterNIO": ["Matter", "NIOCore", "NIOPosix", "MDNS", "MDNSNIO", "Darwin", "Glibc", "Musl"],
         "MatterTestCredentials": ["Matter"],
         "MatterTesting": ["Matter"],

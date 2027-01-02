@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `MatterClusters` is a new product, for the clusters that the protocol itself doesn't use: an app that doesn't import it
+  [doesn't pay for them](docs/where-clusters-live.md). It starts with `FixedLabel` and `UserLabel`.
 - `OnOff`, `LevelControl` and `ColorControl` are generated from the Matter SDK's own description, and complete: the
   finer hue, the color loop, the primaries, the frequency and the times of turning on and off are new. What they had
   keeps its name.
