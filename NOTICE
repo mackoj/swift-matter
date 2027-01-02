@@ -1,4 +1,4 @@
-Sources/Matter/Generated is made from a file of the Matter SDK (connectedhomeip v1.6.1.0), and so are some test
+What is in Sources/*/Generated is made from a file of the Matter SDK (connectedhomeip v1.6.1.0), and so are some test
 certificates and vectors. This is the notice of that SDK. swift-matter is not the Matter SDK.
 
 The Matter SDK is an open source implementation of the Matter Specification

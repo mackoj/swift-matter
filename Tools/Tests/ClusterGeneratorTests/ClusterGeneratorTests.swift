@@ -56,7 +56,7 @@ struct ClusterGeneratorTests {
         """
 
     private func fan(_ notes: ClusterNotes = ClusterNotes(source: "Fan", doc: "A fan.")) throws -> String {
-        try #require(try Generator(source: Self.source).files([notes])["Fan.swift"])
+        try #require(try Generator(source: Self.source).files([notes])["MatterClusters/Fan.swift"])
     }
 
     @Test func theSameInputGivesTheSameOutput() throws {
@@ -121,6 +121,35 @@ struct ClusterGeneratorTests {
         let fan = try fan(notes)
         #expect(fan.contains("public init(_ direction: Airflow, time: TenthsOfSecond = .zero) {"))
         #expect(fan.contains("1: min(time.rawValue, 255).tlv"))
+    }
+
+    @Test func aClusterOutsideMatterImportsIt() throws {
+        #expect(try fan().contains("\npublic import Matter\n"))
+        let inside = ClusterNotes(source: "Fan", module: .matter, doc: "A fan.")
+        let file = try Generator(source: Self.source).files([inside])["Matter/Fan.swift"]
+        #expect(try !#require(file).contains("import"))
+    }
+
+    @Test func namesThatClashStayApart() throws {
+        let source = """
+            cluster Fan = 1 {
+              enum Type : enum8 { kTall = 0; }
+              enum BladeEnum : enum8 { kShort = 0; }
+              struct BladeStruct { BladeEnum length = 0; }
+              enum FanEnum : enum8 { kOne = 1; }
+              critical event Test = 0 { Type type = 0; }
+              readonly attribute BladeStruct blades[] = 0;
+              readonly attribute FanEnum fan = 1;
+              command Test(): DefaultSuccess = 0;
+              command Fan(): DefaultSuccess = 1;
+            }
+            """
+        let files = try Generator(source: source).files([ClusterNotes(source: "Fan", doc: "A fan.")])
+        let fan = try #require(files["MatterClusters/Fan.swift"])
+        for name in ["Kind", "BladeEnum", "BladeStruct", "FanEnum", "Test", "TestEvent", "Fan"] {
+            #expect(fan.contains("public struct \(name):"), "\(name)")
+        }
+        #expect(fan.contains("public typealias Cluster = MatterClusters.Fan\n"))
     }
 
     @Test(arguments: [

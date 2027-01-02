@@ -294,6 +294,7 @@ import Testing
 | Product | |
 |---|---|
 | `Matter` | The protocol. No I/O: it takes a `MatterTransport`, a `MatterDiscovery` and a `MatterStorage`. |
+| `MatterClusters` | More clusters, typed. Apart, [for their time and size](docs/where-clusters-live.md). |
 | `MatterNIO` | UDP and mDNS, on SwiftNIO. |
 | `MatterTestCredentials` | The SDK's public test certificates, for development. |
 | `MatterTesting` | A network, a discovery and a storage in memory, to test an app without a device. |
@@ -324,5 +325,5 @@ why the others are left out: most need a feature of the table above. This is not
 
 ## License
 
-[MIT](LICENSE). The test certificates and vectors, and the description that `Sources/Matter/Generated` is made from, come from
+[MIT](LICENSE). The test certificates and vectors, and the description that the generated clusters are made from, come from
 connectedhomeip, under the [Apache License 2.0](LICENSE-APACHE) and with its [notice](NOTICE).

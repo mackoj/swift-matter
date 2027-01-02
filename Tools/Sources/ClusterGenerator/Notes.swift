@@ -2,8 +2,15 @@
 // keys are the SDK's names. One that matches nothing stops the generator.
 
 struct ClusterNotes {
+    /// The product that a cluster is in. `docs/where-clusters-live.md` says why there are two.
+    enum Module: String {
+        case matter = "Matter"
+        case matterClusters = "MatterClusters"
+    }
+
     /// The SDK's name.
     var source: String
+    var module = Module.matterClusters
     var doc: String
     var features: [String: ValueNote] = [:]
     var attributes: [String: AttributeNote] = [:]

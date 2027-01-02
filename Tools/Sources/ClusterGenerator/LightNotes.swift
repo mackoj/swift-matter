@@ -1,9 +1,9 @@
 extension Generator {
-    /// The clusters that the library has from here.
-    static let notes: [ClusterNotes] = [onOff, levelControl, colorControl]
+    static let lights = [onOff, levelControl, colorControl]
 
     private static let onOff = ClusterNotes(
         source: "OnOff",
+        module: .matter,
         doc: "On/Off (application cluster specification, section 1.5).",
         features: [
             "kLighting": "The light can turn off by itself, and start as its owner chose.",
@@ -46,6 +46,7 @@ extension Generator {
 
     private static let levelControl = ClusterNotes(
         source: "LevelControl",
+        module: .matter,
         doc: "Level Control (application cluster specification, section 1.6): a light's brightness, from 1 to 254.",
         features: [
             "kOnOff": "The level depends on whether the device is on.",
@@ -95,6 +96,7 @@ extension Generator {
 
     private static let colorControl = ClusterNotes(
         source: "ColorControl",
+        module: .matter,
         doc: "Color Control (application cluster specification, section 3.2).",
         features: [
             "kEnhancedHue": "A hue of 16 bits.",

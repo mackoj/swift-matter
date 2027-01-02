@@ -1,4 +1,4 @@
 version: 1
 builder:
   configs:
-    - documentation_targets: [Matter, MatterNIO, MatterTesting]
+    - documentation_targets: [Matter, MatterClusters, MatterNIO, MatterTesting]
