@@ -105,8 +105,8 @@ public enum OtaSoftwareUpdateProvider: Cluster {
     /// Whether there is new software, and where.
     public struct QueryImageResponse: TLVConvertible {
         public var status: Status
-        /// How long to wait first, in seconds.
-        public var delayedActionTime: UInt32?
+        /// How long to wait first.
+        public var delayedActionTime: ElapsedSeconds?
         /// Where to get it.
         public var imageURI: String?
         public var softwareVersion: UInt32?
@@ -118,9 +118,9 @@ public enum OtaSoftwareUpdateProvider: Cluster {
         public var metadataForRequestor: OctetString?
 
         public init(
-            status: Status, delayedActionTime: UInt32? = nil, imageURI: String? = nil, softwareVersion: UInt32? = nil,
-            softwareVersionString: String? = nil, updateToken: OctetString? = nil, userConsentNeeded: Bool? = nil,
-            metadataForRequestor: OctetString? = nil
+            status: Status, delayedActionTime: ElapsedSeconds? = nil, imageURI: String? = nil,
+            softwareVersion: UInt32? = nil, softwareVersionString: String? = nil, updateToken: OctetString? = nil,
+            userConsentNeeded: Bool? = nil, metadataForRequestor: OctetString? = nil
         ) {
             self.status = status
             self.delayedActionTime = delayedActionTime
@@ -164,10 +164,10 @@ public enum OtaSoftwareUpdateProvider: Cluster {
     /// What to do with the software received.
     public struct ApplyUpdateResponse: TLVConvertible {
         public var action: ApplyUpdateAction
-        /// How long to wait first, in seconds.
-        public var delayedActionTime: UInt32
+        /// How long to wait first.
+        public var delayedActionTime: ElapsedSeconds
 
-        public init(action: ApplyUpdateAction, delayedActionTime: UInt32) {
+        public init(action: ApplyUpdateAction, delayedActionTime: ElapsedSeconds) {
             self.action = action
             self.delayedActionTime = delayedActionTime
         }

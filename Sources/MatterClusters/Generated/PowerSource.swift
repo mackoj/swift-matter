@@ -29,28 +29,28 @@ public enum PowerSource: Cluster {
     public static let order = Attribute<UInt8>(0x0001)
     /// The words of the maker, such as `DC Power`.
     public static let description = Attribute<String>(0x0002)
-    /// What was measured, in millivolts. Optional.
-    public static let wiredAssessedInputVoltage = Attribute<UInt32?>(0x0003)
+    /// What was measured. Optional.
+    public static let wiredAssessedInputVoltage = Attribute<SupplyVoltage?>(0x0003)
     /// What was measured, in hertz. Optional.
     public static let wiredAssessedInputFrequency = Attribute<UInt16?>(0x0004)
     /// Optional.
     public static let wiredCurrentType = Attribute<WiredCurrentType>(0x0005)
-    /// What was measured, in milliamperes. Optional.
-    public static let wiredAssessedCurrent = Attribute<UInt32?>(0x0006)
-    /// What it is made for, in millivolts. Optional.
-    public static let wiredNominalVoltage = Attribute<UInt32>(0x0007)
-    /// The most it gives, in milliamperes. Optional.
-    public static let wiredMaximumCurrent = Attribute<UInt32>(0x0008)
+    /// What was measured. Optional.
+    public static let wiredAssessedCurrent = Attribute<SupplyCurrent?>(0x0006)
+    /// What it is made for. Optional.
+    public static let wiredNominalVoltage = Attribute<SupplyVoltage>(0x0007)
+    /// The most it gives. Optional.
+    public static let wiredMaximumCurrent = Attribute<SupplyCurrent>(0x0008)
     /// Whether the wire is plugged in. Optional.
     public static let wiredPresent = Attribute<Bool>(0x0009)
     /// Optional.
     public static let activeWiredFaults = Attribute<[WiredFault]>(0x000a)
-    /// In millivolts. Optional.
-    public static let batVoltage = Attribute<UInt32?>(0x000b)
+    /// Optional.
+    public static let batVoltage = Attribute<SupplyVoltage?>(0x000b)
     /// Halves of a percent: 200 is full. Optional.
     public static let batPercentRemaining = Attribute<UInt8?>(0x000c)
-    /// In seconds. Optional.
-    public static let batTimeRemaining = Attribute<UInt32?>(0x000d)
+    /// Optional.
+    public static let batTimeRemaining = Attribute<ElapsedSeconds?>(0x000d)
     /// Whether to do something about the battery. Optional.
     public static let batChargeLevel = Attribute<BatChargeLevel>(0x000e)
     /// Whether the battery is worn out. Optional.
@@ -71,18 +71,18 @@ public enum PowerSource: Cluster {
     public static let batIECDesignation = Attribute<String>(0x0016)
     /// Optional.
     public static let batApprovedChemistry = Attribute<BatApprovedChemistry>(0x0017)
-    /// In milliampere-hours. Optional.
-    public static let batCapacity = Attribute<UInt32>(0x0018)
+    /// Optional.
+    public static let batCapacity = Attribute<BatteryCapacity>(0x0018)
     /// How many batteries it takes. Optional.
     public static let batQuantity = Attribute<UInt8>(0x0019)
     /// Optional.
     public static let batChargeState = Attribute<BatChargeState>(0x001a)
-    /// In seconds. Optional.
-    public static let batTimeToFullCharge = Attribute<UInt32?>(0x001b)
+    /// Optional.
+    public static let batTimeToFullCharge = Attribute<ElapsedSeconds?>(0x001b)
     /// Whether the node works while it charges. Optional.
     public static let batFunctionalWhileCharging = Attribute<Bool>(0x001c)
-    /// In milliamperes. Optional.
-    public static let batChargingCurrent = Attribute<UInt32?>(0x001d)
+    /// Optional.
+    public static let batChargingCurrent = Attribute<SupplyCurrent?>(0x001d)
     /// Optional.
     public static let activeBatChargeFaults = Attribute<[BatChargeFault]>(0x001e)
     /// The endpoints that it feeds. Empty for the whole node.

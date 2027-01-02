@@ -91,10 +91,9 @@ public enum Actions: Cluster {
         public var actionID: UInt16
         /// A number of yours, for the events to say which command they follow.
         public var invokeID: UInt32?
-        /// In seconds.
-        public var duration: UInt32
+        public var duration: ElapsedSeconds
 
-        public init(actionID: UInt16, invokeID: UInt32? = nil, duration: UInt32) {
+        public init(actionID: UInt16, invokeID: UInt32? = nil, duration: ElapsedSeconds) {
             self.actionID = actionID
             self.invokeID = invokeID
             self.duration = duration
@@ -161,10 +160,9 @@ public enum Actions: Cluster {
         public var actionID: UInt16
         /// A number of yours, for the events to say which command they follow.
         public var invokeID: UInt32?
-        /// In seconds.
-        public var duration: UInt32
+        public var duration: ElapsedSeconds
 
-        public init(actionID: UInt16, invokeID: UInt32? = nil, duration: UInt32) {
+        public init(actionID: UInt16, invokeID: UInt32? = nil, duration: ElapsedSeconds) {
             self.actionID = actionID
             self.invokeID = invokeID
             self.duration = duration
@@ -231,10 +229,9 @@ public enum Actions: Cluster {
         public var actionID: UInt16
         /// A number of yours, for the events to say which command they follow.
         public var invokeID: UInt32?
-        /// In seconds.
-        public var duration: UInt32
+        public var duration: ElapsedSeconds
 
-        public init(actionID: UInt16, invokeID: UInt32? = nil, duration: UInt32) {
+        public init(actionID: UInt16, invokeID: UInt32? = nil, duration: ElapsedSeconds) {
             self.actionID = actionID
             self.invokeID = invokeID
             self.duration = duration
@@ -279,10 +276,9 @@ public enum Actions: Cluster {
         public var actionID: UInt16
         /// A number of yours, for the events to say which command they follow.
         public var invokeID: UInt32?
-        /// In seconds.
-        public var duration: UInt32
+        public var duration: ElapsedSeconds
 
-        public init(actionID: UInt16, invokeID: UInt32? = nil, duration: UInt32) {
+        public init(actionID: UInt16, invokeID: UInt32? = nil, duration: ElapsedSeconds) {
             self.actionID = actionID
             self.invokeID = invokeID
             self.duration = duration

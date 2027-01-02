@@ -75,11 +75,19 @@ private func controlADevice(policy: AttestationPolicy) async throws {
     }
 }
 
-private func controlAHome(lock: MatterNode, thermostat: MatterNode, washer: MatterNode) async throws {
+private func controlAHome(
+    lock: MatterNode, thermostat: MatterNode, washer: MatterNode, station: MatterNode
+) async throws {
     try await lock.invoke(DoorLock.UnlockDoor(pinCode: OctetString(Array("135790".utf8))), endpoint: 1)
 
     try await thermostat.write(Thermostat.systemMode, .heat, endpoint: 1)
     try await thermostat.write(Thermostat.occupiedHeatingSetpoint, .celsius(20.5), endpoint: 1)
+
+    let power = try await washer.read(ElectricalPowerMeasurement.activePower, endpoint: 1)
+    print(power?.watts ?? 0, "W")
+
+    try await station.invoke(
+        EnergyEvse.EnableCharging(minimumChargeCurrent: .amperes(6), maximumChargeCurrent: .amperes(16)), endpoint: 1)
 
     func modeName<C: ModeCluster>(_ cluster: C.Type, of node: MatterNode) async throws -> String? {
         let current = try await node.read(C.currentMode, endpoint: 1)

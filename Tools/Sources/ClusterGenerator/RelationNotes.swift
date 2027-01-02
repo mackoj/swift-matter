@@ -46,18 +46,19 @@ extension Generator {
                     fields: ["transitionTime": .init(type: "TenthsOfSecond")]),
                 "StartAction": "Starts an action.",
                 "StartActionWithDuration": .init(
-                    "Starts an action for some time.", fields: ["duration": .init(doc: "In seconds.")]),
+                    "Starts an action for some time.", fields: ["duration": .init(type: "ElapsedSeconds")]),
                 "StopAction": "Stops an action.",
                 "PauseAction": "Pauses an action.",
                 "PauseActionWithDuration": .init(
-                    "Pauses an action for some time.", fields: ["duration": .init(doc: "In seconds.")]),
+                    "Pauses an action for some time.", fields: ["duration": .init(type: "ElapsedSeconds")]),
                 "ResumeAction": "Goes on with a paused action.",
                 "EnableAction": "Lets an action start by itself.",
                 "EnableActionWithDuration": .init(
-                    "Lets an action start by itself for some time.", fields: ["duration": .init(doc: "In seconds.")]),
+                    "Lets an action start by itself for some time.", fields: ["duration": .init(type: "ElapsedSeconds")]
+                ),
                 "DisableAction": "Keeps an action from starting.",
                 "DisableActionWithDuration": .init(
-                    "Keeps an action from starting for some time.", fields: ["duration": .init(doc: "In seconds.")]),
+                    "Keeps an action from starting for some time.", fields: ["duration": .init(type: "ElapsedSeconds")]),
             ],
             events: ["StateChanged": "An action started, stopped or changed.", "ActionFailed": "An action failed."]),
         bridgedDevice, scenes, groupcast,

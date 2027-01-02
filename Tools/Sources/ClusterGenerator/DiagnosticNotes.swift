@@ -143,7 +143,7 @@ extension Generator {
             "NeighborTableStruct": .init(
                 doc: "A node that this one hears.", name: "Neighbor",
                 fields: [
-                    "age": .init(doc: "How long ago it was heard, in seconds."),
+                    "age": .init(doc: "How long ago it was heard.", type: "ElapsedSeconds"),
                     "lqi": .init(doc: "How good the link is: 255 is best."),
                     "averageRssi": .init(doc: "The strength of its signal, in dBm."),
                     "lastRssi": .init(doc: "The strength of its last message, in dBm."),

@@ -3,7 +3,7 @@ import MatterClusters
 
 // One function for each family.
 extension ClusterReader {
-    fileprivate mutating func readMode<C: ModeCluster>(_ cluster: C.Type) throws {
+    mutating func readMode<C: ModeCluster>(_ cluster: C.Type) throws {
         try read(cluster, C.supportedModes, C.currentMode)
     }
 
@@ -212,8 +212,8 @@ func readHomeClusters(of node: MatterNode) async throws -> Set<ClusterID> {
     return reader.found
 }
 
-/// Those of the SDK's app that has nearly all of them. Its lock, its oven and its robot have the rest. No
-/// program of the SDK has the closures, the ambient sensor or the alarm of temperatures.
+/// Those of the SDK's app that has nearly all of them. Other programs have the rest, except
+/// the alarm of temperatures, which none has.
 let clustersOfAHome: Set<ClusterID> = [
     ActivatedCarbonFilterMonitoring.id, AirQuality.id, BooleanStateConfiguration.id,
     CarbonDioxideConcentrationMeasurement.id, CarbonMonoxideConcentrationMeasurement.id, DishwasherAlarm.id,

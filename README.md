@@ -121,6 +121,16 @@ try await thermostat.write(Thermostat.systemMode, .heat, endpoint: 1)
 try await thermostat.write(Thermostat.occupiedHeatingSetpoint, .celsius(20.5), endpoint: 1)
 ```
 
+Numbers have their unit, so a kilowatt-hour can't pass for a watt:
+
+```swift
+let power = try await washer.read(ElectricalPowerMeasurement.activePower, endpoint: 1)
+print(power?.watts ?? 0, "W")
+
+try await station.invoke(
+    EnergyEvse.EnableCharging(minimumChargeCurrent: .amperes(6), maximumChargeCurrent: .amperes(16)), endpoint: 1)
+```
+
 Clusters that are alike share a protocol, so one function does for an oven, a washing machine or a robot:
 
 ```swift
@@ -321,7 +331,7 @@ import Testing
 | Product | |
 |---|---|
 | `Matter` | The protocol. No I/O: it takes a `MatterTransport`, a `MatterDiscovery` and a `MatterStorage`. |
-| `MatterClusters` | More clusters, typed: locks, heating, blinds, sensors, appliances, the battery, the clock, the scenes… Apart, [for their time and size](docs/where-clusters-live.md). |
+| `MatterClusters` | More clusters, typed: locks, heating, blinds, sensors, appliances, energy, the battery, the clock, the scenes… Apart, [for their time and size](docs/where-clusters-live.md). |
 | `MatterNIO` | UDP and mDNS, on SwiftNIO. |
 | `MatterTestCredentials` | The SDK's public test certificates, for development. |
 | `MatterTesting` | A network, a discovery and a storage in memory, to test an app without a device. |
@@ -345,8 +355,8 @@ encodings against the vectors of the specification and the SDK.
 `Interop/run.sh` runs them against the [SDK](https://github.com/project-chip/connectedhomeip)'s own programs, in Linux
 containers: `chip-tool` commissions and uses our device, and our controller commissions and uses `chip-lighting-app`, and
 commands `chip-all-clusters-minimal-app` in a group. It opens the door of `chip-lock-app` with a code, and sets the
-thermostat of `chip-all-clusters-app`. It also reads the clusters of `MatterClusters` from the SDK's programs, and checks
-that nothing is lost on the way; no program there has the closures, the ambient sensor or the alarm of temperatures. Apple Home, Google Home, Home Assistant and store-bought devices have not been tried yet.
+thermostat of `chip-all-clusters-app`, charges a car with `chip-evse-app`, and boosts `matter-water-heater-app`. It also reads the clusters of `MatterClusters` from the SDK's programs, and checks
+that nothing is lost on the way; no program there has the alarm of temperatures. Apple Home, Google Home, Home Assistant and store-bought devices have not been tried yet.
 
 `Interop/run.sh certification` runs the SDK's certification tests, `TC_*.py` and some `Test_TC_*.yaml`, against our device.
 It takes half an hour; name some tests to run only those. [`Interop/certification.sh`](Interop/certification.sh) lists them, and says
