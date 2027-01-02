@@ -39,4 +39,17 @@ import Testing
         #expect(MatterDate(epochSeconds: 0).since1970 == .seconds(946_684_800))
         #expect(MatterDate(epochSeconds: 1) > MatterDate(epochSeconds: 0))
     }
+
+    @Test func aDateOfTheProtocolComesBack() {
+        let date = MatterDate(since1970: .seconds(1_798_848_000) + .microseconds(250_001))
+        #expect(EpochMicroseconds(date).date == date)
+        #expect(EpochMicroseconds(rawValue: 1).date.since1970 == .seconds(946_684_800) + .microseconds(1))
+        #expect(EpochSeconds(date).date == MatterDate(since1970: .seconds(1_798_848_000)))
+        // The protocol counts from 2000, and no further than its numbers go.
+        let old = MatterDate(since1970: .zero)
+        #expect(EpochMicroseconds(old).rawValue == 0)
+        #expect(EpochSeconds(old).rawValue == 0)
+        #expect(EpochSeconds(MatterDate(since1970: .seconds(1 << 40))).rawValue == .max)
+        #expect(EpochMicroseconds(rawValue: .max).date > date)
+    }
 }

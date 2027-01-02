@@ -45,7 +45,7 @@ private enum Button: Cluster {
 }
 
 private let accessChanges = EventPath(endpoint: 0, cluster: 0x001f, event: 0x0000)
-private let accessControlList = AccessControl.list
+private let accessControlList = AccessControl.Attribute<[TLVValue]>(AccessControl.acl.id)
 
 private func records(_ reports: [EventReport]) throws -> [EventRecord] { try reports.map { try $0.result.get() } }
 

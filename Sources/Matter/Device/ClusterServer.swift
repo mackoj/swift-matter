@@ -9,6 +9,14 @@ public enum AccessPrivilege: UInt8, Hashable, Sendable, Comparable {
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 }
 
+extension AccessPrivilege: TLVConvertible {
+    public var tlv: TLVValue { rawValue.tlv }
+    public init(tlv: TLVValue) throws(TLVError) {
+        guard let privilege = AccessPrivilege(rawValue: try tlv.unsigned()) else { throw .unexpectedValue }
+        self = privilege
+    }
+}
+
 /// Who sent a command, and the means to act on the device.
 public struct CommandContext: Sendable {
     /// The device that received the command.

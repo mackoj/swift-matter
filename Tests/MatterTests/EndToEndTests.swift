@@ -239,8 +239,8 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         try await second.invoke(OnOff.On(), endpoint: 1)
         #expect(try await first.read(OnOff.onOff, endpoint: 1) == true)
         // Each sees its own fabric only.
-        #expect(try await second.read(OperationalCredentials.Attribute<[TLVValue]>(0x0001), endpoint: 0).count == 1)
-        #expect(try await second.read(AccessControl.list, endpoint: 0).count == 1)
+        #expect(try await second.read(OperationalCredentials.fabrics, endpoint: 0).count == 1)
+        #expect(try await second.read(AccessControl.acl, endpoint: 0).count == 1)
 
         // When
         try await first.remove()
@@ -306,15 +306,15 @@ func status(_ body: () async throws -> Void) async -> InteractionStatus? {
         _ = try await home.device()
         let controller = try await home.controller()
         let light = try await controller.commission(code: try code(), attestation: policy)
-        let list = AccessControl.list
+        let list = AccessControl.acl
         let me = controller.authority.fabric.nodeID
-        func entry(_ privilege: AccessPrivilege, _ targets: [AccessControlEntry.Target]) -> TLVValue {
-            AccessControlEntry(fabric: 0, privilege: privilege, mode: 2, subjects: [me], targets: targets).tlv
+        func entry(_ privilege: AccessPrivilege, _ target: AccessControl.Target) -> AccessControl.Entry {
+            .init(privilege: privilege, authMode: .certificate, subjects: [me], targets: [target])
         }
 
         // When
         try await light.write(
-            list, [entry(.administer, [.init(cluster: 0x001f)]), entry(.view, [.init(endpoint: 1)])], endpoint: 0)
+            list, [entry(.administer, .init(cluster: AccessControl.id)), entry(.view, .init(endpoint: 1))], endpoint: 0)
 
         // Then
         #expect(try await light.read(list, endpoint: 0).count == 2)

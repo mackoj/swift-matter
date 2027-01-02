@@ -1,6 +1,8 @@
 extension Generator {
     /// The clusters that the library has from here.
-    static let notes: [ClusterNotes] = lights + everyNode
+    static let notes: [ClusterNotes] =
+        lights + protocolClusters + everyNode + settings + power + diagnostics + updates
+        + relations
 
     /// What any node can have, whatever it does.
     private static let everyNode = [

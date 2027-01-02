@@ -346,11 +346,8 @@ public actor MatterController {
             // The device finishes with a node of the fabric only. It is usually still at the same address.
             lastAddresses[nodeID] = await layer.address(of: .secure(session))
             let operational = InteractionClient(layer: layer, session: try await connect(to: nodeID))
-            try Commissioning.check(
-                try await operational.invoke(
-                    CommandPath(endpoint: 0, cluster: GeneralCommissioning.id, command: 0x04), fields: .structure([]),
-                    isTimed: false),
-                step: .complete)
+            let response = try await operational.invoke(GeneralCommissioning.CommissioningComplete(), endpoint: 0)
+            try Commissioning.check(response.status, response.message, step: .complete)
         } catch {
             // Undoes everything at once, instead of when the fail-safe expires.
             await steps.abandon()
