@@ -64,7 +64,7 @@ let package = Package(
         .testTarget(
             name: "MatterNIOTests",
             dependencies: [
-                "Matter", "MatterNIO", "MatterTestCredentials", "MatterTesting",
+                "Matter", "MatterClusters", "MatterNIO", "MatterTestCredentials", "MatterTesting",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "MDNS", package: "swift-mdns"),
             ],

@@ -25,7 +25,10 @@ against chip-lighting-app
 against chip-all-clusters-minimal-app groups
 against chip-bridge-app bridge
 against chip-all-clusters-app clusters
-against chip-lock-app sleepy
+against chip-lock-app lock
+against chip-air-purifier-app home
+against chip-microwave-oven-app home
+against chip-rvc-app home
 cat >/tmp/software.json <<'JSON'
 {"deviceSoftwareVersionModel": [{
     "vendorId": 65521, "productId": 32768, "softwareVersion": 2, "softwareVersionString": "2.0", "cDVersionNumber": 1,

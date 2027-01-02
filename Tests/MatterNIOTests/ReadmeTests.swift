@@ -1,4 +1,5 @@
 import Matter
+import MatterClusters
 import MatterNIO
 import MatterTestCredentials
 import MatterTesting
@@ -72,6 +73,21 @@ private func controlADevice(policy: AttestationPolicy) async throws {
     for try await start in light.events(of: BasicInformation.StartUp.self, endpoint: 0) {
         print("the light started, with version", start.softwareVersion)
     }
+}
+
+private func controlAHome(lock: MatterNode, thermostat: MatterNode, washer: MatterNode) async throws {
+    try await lock.invoke(DoorLock.UnlockDoor(pinCode: OctetString(Array("135790".utf8))), endpoint: 1)
+
+    try await thermostat.write(Thermostat.systemMode, .heat, endpoint: 1)
+    try await thermostat.write(Thermostat.occupiedHeatingSetpoint, .celsius(20.5), endpoint: 1)
+
+    func modeName<C: ModeCluster>(_ cluster: C.Type, of node: MatterNode) async throws -> String? {
+        let current = try await node.read(C.currentMode, endpoint: 1)
+        return try await node.read(C.supportedModes, endpoint: 1).first { $0.mode == current }?.label
+    }
+
+    let program = try await modeName(LaundryWasherMode.self, of: washer)
+    print(program ?? "")
 }
 
 private func commandAGroup(
@@ -232,6 +248,7 @@ private struct NoDiscovery: MatterDiscovery {
     @Test func theSnippetsCompile() {
         _ = controlADevice
         _ = addADevice
+        _ = controlAHome
         _ = exploreADevice
         _ = showALostLight
         _ = beADevice

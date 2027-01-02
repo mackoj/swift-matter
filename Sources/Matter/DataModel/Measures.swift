@@ -143,7 +143,7 @@ extension UInt64 {
 
 extension FixedWidthInteger {
     /// The nearest integer, at the limits of the type if need be. What is not a number gives the lowest.
-    static func nearest(to value: Double) -> Self {
+    package static func nearest(to value: Double) -> Self {
         guard value > Double(Self.min) else { return .min }
         return value < Double(Self.max) ? Self(value.rounded()) : .max
     }

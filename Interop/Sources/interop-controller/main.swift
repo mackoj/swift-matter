@@ -1,11 +1,11 @@
 // Commissions one of the SDK's example lights and uses it.
 //
-//     interop-controller <setup code> [groups | resume | bridge | clusters | sleepy | provider]
+//     interop-controller <setup code> [groups | resume | bridge | clusters | lock | home | provider]
 //
 // With `groups`, it commands the light as a member of a group instead. With `resume`, it comes back to the light after
 // a restart, which the standard input announces with a line. With `bridge`, it looks at what is behind a bridge.
-// With `clusters`, it reads the clusters that any node can have, `sleepy` the one of a node that sleeps, and `provider`
-// asks for new software.
+// With `clusters`, it reads the clusters that any node can have and those of a home, and heats it. With `lock`, it opens a
+// door, whose lock sleeps. With `home`, it only reads the clusters of a home, and `provider` asks for new software.
 import Foundation
 import Matter
 import MatterClusters
@@ -57,10 +57,19 @@ func run() async throws {
         let missing = clustersOfAnyNode.subtracting(try await readNodeClusters(of: light))
         try check(missing.isEmpty, "read the clusters of any node")
         try await useNodeCommands(light)
+        let lacking = clustersOfAHome.subtracting(try await readHomeClusters(of: light))
+        try check(lacking.isEmpty, "read the clusters of a home")
+        try await driveThermostat(light)
         return await controller.stop()
     }
-    if CommandLine.arguments.last == "sleepy" {
+    if CommandLine.arguments.last == "lock" {
         try check(try await readNodeClusters(of: light).contains(IcdManagement.id), "read how a node sleeps")
+        try check(try await readHomeClusters(of: light).contains(DoorLock.id), "read a lock")
+        try await driveLock(light)
+        return await controller.stop()
+    }
+    if CommandLine.arguments.last == "home" {
+        try check(try await !readHomeClusters(of: light).isEmpty, "read the clusters of a home")
         return await controller.stop()
     }
     if CommandLine.arguments.last == "provider" {
