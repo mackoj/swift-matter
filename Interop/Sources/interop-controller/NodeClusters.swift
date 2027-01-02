@@ -7,12 +7,16 @@ struct ClusterReader {
     let reports: [AttributeReport]
     private(set) var found: Set<ClusterID> = []
     /// What the SDK's programs have and Matter 1.6.1 doesn't: they are built from its development branch.
-    private static let newer: [ClusterID: Set<AttributeID>] = [
+    static let newer: [ClusterID: Set<AttributeID>] = [
         // The sensors of a thermostat, and its protections from frost and heat.
         Thermostat.id: [0x57, 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d],
         // The languages and the formats of a message, and whether someone is logged in.
         Messages.id: [0x02, 0x03], AccountLogin.id: [0x00],
+        // The humidistat, which was provisional and has other numbers now.
+        0x0205: [0x0b, 0x0c, 0x0d],
     ]
+    /// The mode of a thermostat.
+    static let newerClusters: Set<ClusterID> = [0x0063]
 
     /// The list has to be complete: an attribute that it leaves out is a failure too.
     mutating func read<C: Cluster, each Value>(

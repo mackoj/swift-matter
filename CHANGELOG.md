@@ -20,6 +20,11 @@
   camera. `ContentControl` and `JointFabricAdministrator` are provisional in Matter itself.
 - Their numbers have a unit: `Pressure`, `Flow`, `Illuminance`, `ElapsedSeconds`, `Money`, and for electricity `Voltage`,
   `ElectricCurrent`, `Power`, `Energy`, `Frequency` and those of reactive and apparent power.
+- It also has the names of the clusters, attributes, commands, events, device types and semantic tags of Matter 1.6.1,
+  and the revisions of the clusters and device types: `OnOff.id.name`, `attribute.name(in: cluster)`, `tag.name`. An
+  app can show a device that it has no types for.
+- `NodeEndpoint.all(reportedIn:)` makes the endpoints of a node out of the reports that an app already has, without the
+  second subscription of `endpoints()`.
 - `AccessControl`, `GeneralCommissioning`, `AdministratorCommissioning`, `OperationalCredentials` and `GroupKeyManagement`
   are new in `Matter`: who may do what on a node, and the fabrics it belongs to.
 - `EpochSeconds` and `EpochMicroseconds` are the dates of the protocol, and give a `MatterDate`.

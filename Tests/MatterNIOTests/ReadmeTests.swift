@@ -9,6 +9,12 @@ import Testing
     var isGreyedOut = false
 }
 
+private func nameWhatADeviceHas(endpoint: NodeEndpoint) {
+    print(endpoint.deviceTypes.compactMap(\.id.name))  // Dimmable Light
+    print(endpoint.tags.compactMap(\.name))  // Left, Kitchen
+    print(OnOff.id.name ?? "?", AttributeID.featureMap.name(in: OnOff.id) ?? "?")  // On/Off, Feature Map
+}
+
 private func exploreADevice(light: MatterNode) async throws {
     for endpoint in try await light.readEndpoints() {
         print("endpoint", endpoint.id, "is", endpoint.deviceTypes.map(\.id), "and is in", endpoint.parent ?? 0)

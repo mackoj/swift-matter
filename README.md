@@ -80,7 +80,19 @@ for endpoint in try await light.readEndpoints() {
 }
 ```
 
-`light.endpoints()` gives them as an async sequence, which tells when a lamp is added to a bridge or taken away.
+`light.endpoints()` gives them as an async sequence, which tells when a lamp is added to a bridge or taken away. An app
+that already follows the whole node doesn't need it: `NodeEndpoint.all(reportedIn: values)` makes them out of the last
+value of each attribute.
+
+`MatterClusters` has the names of the standard numbers, even those it has no type for:
+
+```swift
+import MatterClusters
+
+print(endpoint.deviceTypes.compactMap(\.id.name))  // Dimmable Light
+print(endpoint.tags.compactMap(\.name))  // Left, Kitchen
+print(OnOff.id.name ?? "?", AttributeID.featureMap.name(in: OnOff.id) ?? "?")  // On/Off, Feature Map
+```
 
 Read as many attributes as you like at once, and follow them with `light.updates(of:)`, in one subscription:
 

@@ -24,6 +24,15 @@ public struct NodeEndpoint: Hashable, Sendable, Identifiable {
         AttributePath(attribute: .featureMap),
     ]
 
+    /// The endpoints of a node, out of the values that it reported, sorted by number.
+    ///
+    /// For an app that already follows the whole node, with `node.updates(of: [AttributePath()])`: a node may keep three
+    /// subscriptions only, and ``MatterNode/endpoints()`` takes one. An endpoint is left out until the node has told what
+    /// it can do.
+    ///
+    /// - Parameter values: the last value of each attribute, by its whole path, as reports give it.
+    public static func all(reportedIn values: [AttributePath: TLVValue]) -> [NodeEndpoint] { all(in: values).endpoints }
+
     /// Makes the endpoints out of what the node told of ``paths``. `isWhole` is false when it has an endpoint that it told
     /// nothing of yet.
     static func all(in values: [AttributePath: TLVValue]) -> (endpoints: [NodeEndpoint], isWhole: Bool) {

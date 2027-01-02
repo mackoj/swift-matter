@@ -1,9 +1,13 @@
 /// Turns the SDK's description of the clusters into Swift.
 public struct Generator {
     private let description: Description
+    private let deviceTypes: [DeviceTypeDescription]
 
-    /// - Parameter source: the text of `controller-clusters.matter`.
-    public init(source: String) throws {
+    /// - Parameters:
+    ///   - source: the text of `controller-clusters.matter`.
+    ///   - devices: the text of `matter-devices.xml`, or `nil` to do without the names.
+    public init(source: String, devices: String? = nil) throws {
+        deviceTypes = try devices.map(DeviceTypeDescription.all) ?? []
         var description = try Parser.parse(source)
         let additions = try Parser.parse(Self.additions)
         if let known = additions.clusters.first(where: { ours in
@@ -21,7 +25,17 @@ public struct Generator {
     }
 
     /// The files of the library's clusters, by path: `Matter/OnOff.swift`.
-    public func files() throws -> [String: String] { try files(Self.notes, families: Self.families) }
+    public func files() throws -> [String: String] {
+        var files = try files(Self.notes, families: Self.families)
+        if !deviceTypes.isEmpty { files["MatterClusters/Names.swift"] = names() }
+        return files
+    }
+
+    /// The names of everything that the SDK describes, whether the library has a type for it or not.
+    func names() -> String {
+        var writer = NamesWriter(clusters: description.clusters, deviceTypes: deviceTypes)
+        return writer.file()
+    }
 
     func files(_ notes: [ClusterNotes], families: [FamilyNotes] = []) throws -> [String: String] {
         var files: [String: String] = [:]

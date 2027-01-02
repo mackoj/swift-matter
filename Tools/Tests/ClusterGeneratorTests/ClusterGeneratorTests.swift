@@ -308,4 +308,49 @@ struct ClusterGeneratorTests {
             #expect(throws: GeneratorError.self) { try generator.files([notes]) }
         }
     }
+
+    @Test(
+        arguments: [
+            ("measuredValue", "Measured Value"), ("primary1X", "Primary 1 X"), ("NOCs", "NOCs"),
+            ("wiFiBand", "Wi-Fi Band"),
+            ("PINCode", "PIN Code"), ("rssi", "RSSI"),
+            ("currentPositionLiftPercent100ths", "Current Position Lift Percent 100ths"),
+        ])
+    func aNameIsMadeOfWords(name: String, title: String) {
+        #expect(NamesWriter.title(name) == title)
+    }
+
+    private static let devices = """
+        <deviceType>
+            <typeName>A Fan</typeName>
+            <deviceId editable="false">0x002B</deviceId>
+            <revision editable="false">3</revision>
+            <clusters lockOthers="true">
+                <include cluster="On/Off" client="false" server="true"></include>
+            </clusters>
+        </deviceType>
+        <deviceType>
+            <typeName>Made for a test</typeName>
+            <deviceId editable="false">0xFFF10003</deviceId>
+        </deviceType>
+        """
+
+    @Test func aDeviceTypeHasANameAndARevision() throws {
+        let types = try DeviceTypeDescription.all(in: Self.devices)
+        #expect(types == [.init(name: "A Fan", id: 0x2b, revision: 3, clusters: ["On/Off"])])
+    }
+
+    @Test func aFileWithoutDeviceTypesIsRefused() {
+        #expect(throws: GeneratorError.self) { try DeviceTypeDescription.all(in: "<configurator/>") }
+    }
+
+    @Test func aClusterIsNamedAsTheDeviceTypesNameIt() throws {
+        var writer = NamesWriter(
+            clusters: try Parser.parse("cluster OnOff = 6 {\n revision 6;\n}").clusters,
+            deviceTypes: try DeviceTypeDescription.all(in: Self.devices))
+        let file = writer.file()
+        #expect(file.contains("case 0x0006: \"On/Off\""))
+        #expect(file.contains("case 0x0006: 6"))
+        #expect(file.contains("case 0x002b: \"A Fan\""))
+    }
 }

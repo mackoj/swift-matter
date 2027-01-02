@@ -59,6 +59,7 @@ func run() async throws {
         try await useNodeCommands(light)
         let lacking = clustersOfAHome.subtracting(try await readHomeClusters(of: light))
         _ = try await readEnergyClusters(of: light)
+        print("ok name all that it has: \(try await nameEverything(of: light)) attributes")
         try check(lacking.isEmpty, "read the clusters of a home")
         try await driveThermostat(light)
         return await controller.stop()
