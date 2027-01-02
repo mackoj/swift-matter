@@ -507,6 +507,16 @@ struct ClusterWriter {
         "epoch_s": "EpochSeconds", "epoch_us": "EpochMicroseconds",
         "elapsed_s": "ElapsedSeconds", "systime_us": "UInt64", "systime_ms": "UInt64", "posix_ms": "UInt64",
         "status": "InteractionStatus",
+        "voltage_mv": "Voltage", "amperage_ma": "ElectricCurrent", "power_mw": "Power", "power_mvar": "ReactivePower",
+        "power_mva": "ApparentPower", "energy_mwh": "Energy", "energy_mvah": "ApparentEnergy",
+        "energy_mvarh": "ReactiveEnergy", "money": "Money",
+    ]
+
+    /// What the units are made of, for those that a note can give to a plain number.
+    private static let rawTypes = [
+        "ElapsedSeconds": "UInt32", "WholeSeconds": "UInt16", "Percentage": "UInt16", "Pressure": "Int16",
+        "Flow": "UInt16", "Illuminance": "UInt16", "Temperature": "Int16", "Frequency": "Int64",
+        "SupplyVoltage": "UInt32", "SupplyCurrent": "UInt32", "BatteryCapacity": "UInt32",
     ]
 
     /// The type without its optionals, and whether the field is narrower than it.
@@ -519,6 +529,12 @@ struct ClusterWriter {
             let isDescribed = enums[override] != nil || bitmaps[override] != nil
             if isDescribed { need(override) }
             type = isDescribed ? reference(override) : override
+            if let raw = Self.rawTypes[override], let described = Self.scalars[field.type], raw != described,
+                described != override
+            {
+                throw GeneratorError(
+                    "\(cluster.name): \(field.name) is a \(described), and the raw value of \(override) is a \(raw)")
+            }
         } else if let scalar = Self.scalars[field.type] {
             type = scalar
         } else if enums[field.type] != nil || bitmaps[field.type] != nil || structs[field.type] != nil {

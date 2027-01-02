@@ -29,6 +29,11 @@ against chip-lock-app lock
 against chip-air-purifier-app home
 against chip-microwave-oven-app home
 against chip-rvc-app home
+against closure-app closure
+against all-devices-app sensor --device ambient-context-sensor:1
+against chip-evse-app car
+against matter-water-heater-app water
+against chip-energy-gateway-app grid
 cat >/tmp/software.json <<'JSON'
 {"deviceSoftwareVersionModel": [{
     "vendorId": 65521, "productId": 32768, "softwareVersion": 2, "softwareVersionString": "2.0", "cDVersionNumber": 1,

@@ -206,8 +206,8 @@ public enum ThreadNetworkDiagnostics: Cluster {
     /// A node that this one hears.
     public struct Neighbor: TLVConvertible {
         public var extAddress: UInt64
-        /// How long ago it was heard, in seconds.
-        public var age: UInt32
+        /// How long ago it was heard.
+        public var age: ElapsedSeconds
         public var rloc16: UInt16
         public var linkFrameCounter: UInt32
         public var mleFrameCounter: UInt32
@@ -228,7 +228,7 @@ public enum ThreadNetworkDiagnostics: Cluster {
         public var isChild: Bool
 
         public init(
-            extAddress: UInt64, age: UInt32, rloc16: UInt16, linkFrameCounter: UInt32, mleFrameCounter: UInt32,
+            extAddress: UInt64, age: ElapsedSeconds, rloc16: UInt16, linkFrameCounter: UInt32, mleFrameCounter: UInt32,
             lqi: UInt8, averageRssi: Int8? = nil, lastRssi: Int8? = nil, frameErrorRate: UInt8, messageErrorRate: UInt8,
             rxOnWhenIdle: Bool, fullThreadDevice: Bool, fullNetworkData: Bool, isChild: Bool
         ) {

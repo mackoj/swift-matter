@@ -17,14 +17,14 @@ extension Generator {
                 "QueryImageResponse": .init(
                     doc: "Whether there is new software, and where.",
                     fields: [
-                        "delayedActionTime": .init(doc: "How long to wait first, in seconds."),
+                        "delayedActionTime": .init(doc: "How long to wait first.", type: "ElapsedSeconds"),
                         "imageURI": .init(doc: "Where to get it."),
                         "updateToken": .init(doc: "What names this update, in the commands that follow."),
                         "userConsentNeeded": .init(doc: "Whether the node has to ask its owner."),
                     ]),
                 "ApplyUpdateResponse": .init(
                     doc: "What to do with the software received.",
-                    fields: ["delayedActionTime": .init(doc: "How long to wait first, in seconds.")]),
+                    fields: ["delayedActionTime": .init(doc: "How long to wait first.", type: "ElapsedSeconds")]),
             ],
             fields: ["updateToken": .init(doc: "That of ``QueryImageResponse``.")],
             commands: [

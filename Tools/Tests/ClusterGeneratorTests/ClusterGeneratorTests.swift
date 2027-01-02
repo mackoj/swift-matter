@@ -296,4 +296,16 @@ struct ClusterGeneratorTests {
         let generator = try Generator(source: "cluster Fan = 1 { readonly attribute parsecs distance = 0; }")
         #expect(throws: GeneratorError.self) { try generator.files([ClusterNotes(source: "Fan", doc: "A fan.")]) }
     }
+
+    /// The SDK refuses a number that is too wide for its field.
+    @Test(arguments: [("int32u", true), ("int8u", false), ("int32s", false)])
+    func aUnitHasTheWidthOfItsField(_ type: String, isRight: Bool) throws {
+        let generator = try Generator(source: "cluster Fan = 1 { readonly attribute \(type) age = 0; }")
+        let notes = ClusterNotes(source: "Fan", doc: "A fan.", attributes: ["age": .init(type: "ElapsedSeconds")])
+        if isRight {
+            #expect(try generator.files([notes]).values.contains { $0.contains("Attribute<ElapsedSeconds>") })
+        } else {
+            #expect(throws: GeneratorError.self) { try generator.files([notes]) }
+        }
+    }
 }

@@ -11,7 +11,11 @@
   `ModeCluster`, `OperationalStateCluster`, `AlarmCluster`, `ResourceMonitoringCluster` and
   `ConcentrationMeasurementCluster`. `SoilMeasurement`, `AmbientContextSensing` and `TemperatureAlarm` are provisional in
   Matter itself.
-- `Pressure`, `Flow`, `Illuminance` and `ElapsedSeconds` are the units of these clusters.
+- It also has the 15 clusters of energy, such as `ElectricalPowerMeasurement`, `EnergyEvse`, `WaterHeaterManagement` and
+  `CommodityTariff`. Those of water heaters, preferences, prices, tariffs, meters, the grid and
+  `DeviceEnergyManagementMode` are provisional in Matter itself.
+- Their numbers have a unit: `Pressure`, `Flow`, `Illuminance`, `ElapsedSeconds`, `Money`, and for electricity `Voltage`,
+  `ElectricCurrent`, `Power`, `Energy`, `Frequency` and those of reactive and apparent power.
 - `AccessControl`, `GeneralCommissioning`, `AdministratorCommissioning`, `OperationalCredentials` and `GroupKeyManagement`
   are new in `Matter`: who may do what on a node, and the fabrics it belongs to.
 - `EpochSeconds` and `EpochMicroseconds` are the dates of the protocol, and give a `MatterDate`.

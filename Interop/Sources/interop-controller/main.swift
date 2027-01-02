@@ -1,11 +1,11 @@
 // Commissions one of the SDK's example lights and uses it.
 //
-//     interop-controller <setup code> [groups | resume | bridge | clusters | lock | home | provider]
+//     interop-controller <setup code> [<what to do>]
 //
 // With `groups`, it commands the light as a member of a group instead. With `resume`, it comes back to the light after
 // a restart, which the standard input announces with a line. With `bridge`, it looks at what is behind a bridge.
 // With `clusters`, it reads the clusters that any node can have and those of a home, and heats it. With `lock`, it opens a
-// door, whose lock sleeps. With `home`, it only reads the clusters of a home, and `provider` asks for new software.
+// door, whose lock sleeps. With `home`, it only reads the clusters of a home, and `provider` asks for new software. `Scenario` has the others.
 import Foundation
 import Matter
 import MatterClusters
@@ -58,6 +58,7 @@ func run() async throws {
         try check(missing.isEmpty, "read the clusters of any node")
         try await useNodeCommands(light)
         let lacking = clustersOfAHome.subtracting(try await readHomeClusters(of: light))
+        _ = try await readEnergyClusters(of: light)
         try check(lacking.isEmpty, "read the clusters of a home")
         try await driveThermostat(light)
         return await controller.stop()
@@ -70,6 +71,10 @@ func run() async throws {
     }
     if CommandLine.arguments.last == "home" {
         try check(try await !readHomeClusters(of: light).isEmpty, "read the clusters of a home")
+        return await controller.stop()
+    }
+    if let scenario = Scenario.all[CommandLine.arguments.last ?? ""] {
+        try await scenario.run(on: light)
         return await controller.stop()
     }
     if CommandLine.arguments.last == "provider" {

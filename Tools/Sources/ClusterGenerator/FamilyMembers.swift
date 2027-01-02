@@ -68,6 +68,27 @@ extension Generator {
             mode("RvcCleanMode", "how a robot vacuum cleaner cleans", "7.3"),
             mode("DishwasherMode", "the mode of a dishwasher", "8.3"),
             mode("MicrowaveOvenMode", "the mode of a microwave oven, which ``MicrowaveOvenControl`` changes", "8.12"),
+            mode(
+                "EnergyEvseMode", "when a charging station charges, once ``EnergyEvse`` lets it", "9.4",
+                [
+                    "kManual": "As soon as the vehicle wants.", "kTimeOfUse": "For the targets of the user.",
+                    "kSolarCharging": "With what the sun gives in excess.",
+                    "kV2X": .init("The vehicle can give its energy.", name: "v2x"),
+                ]),
+            mode(
+                "WaterHeaterMode", "when a tank keeps its water hot", "9.6",
+                [
+                    "kManual": "Always, to the setpoint of its ``Thermostat``.",
+                    "kTimed": "With the schedules of its ``Thermostat``.",
+                ]),
+            mode(
+                "DeviceEnergyManagementMode", "who may manage the energy of an appliance. Provisional in Matter itself",
+                "9.8",
+                [
+                    "kNoOptimization": "Nobody.", "kDeviceOptimization": "The appliance itself.",
+                    "kLocalOptimization": "An energy manager, for the good of the home.",
+                    "kGridOptimization": "An energy manager, for the good of the grid.",
+                ]),
         ])
 
     private static func mode(

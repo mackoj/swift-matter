@@ -23,8 +23,8 @@ public enum IcdManagement: Cluster {
         public static let dynamicSitLitSupport = Self(rawValue: 1 << 3)
     }
 
-    /// The longest sleep, in seconds.
-    public static let idleModeDuration = Attribute<UInt32>(0x0000)
+    /// The longest sleep.
+    public static let idleModeDuration = Attribute<ElapsedSeconds>(0x0000)
     /// The shortest time awake, in milliseconds.
     public static let activeModeDuration = Attribute<UInt32>(0x0001)
     /// How long a message keeps the node awake, in milliseconds.
@@ -41,8 +41,8 @@ public enum IcdManagement: Cluster {
     public static let userActiveModeTriggerInstruction = Attribute<String>(0x0007)
     /// Whether the node sleeps for long. Optional.
     public static let operatingMode = Attribute<OperatingMode>(0x0008)
-    /// The longest time between two tries to tell a client, in seconds. Optional.
-    public static let maximumCheckInBackOff = Attribute<UInt32>(0x0009)
+    /// The longest time between two tries to tell a client. Optional.
+    public static let maximumCheckInBackOff = Attribute<ElapsedSeconds>(0x0009)
 
     /// Asks the node to tell a client when it wakes.
     public struct RegisterClient: ClusterCommand {
