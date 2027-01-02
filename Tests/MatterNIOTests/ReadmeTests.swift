@@ -76,12 +76,15 @@ private func controlADevice(policy: AttestationPolicy) async throws {
 }
 
 private func controlAHome(
-    lock: MatterNode, thermostat: MatterNode, washer: MatterNode, station: MatterNode
+    lock: MatterNode, thermostat: MatterNode, television: MatterNode, washer: MatterNode, station: MatterNode
 ) async throws {
     try await lock.invoke(DoorLock.UnlockDoor(pinCode: OctetString(Array("135790".utf8))), endpoint: 1)
 
     try await thermostat.write(Thermostat.systemMode, .heat, endpoint: 1)
     try await thermostat.write(Thermostat.occupiedHeatingSetpoint, .celsius(20.5), endpoint: 1)
+
+    try await television.invoke(MediaPlayback.Pause(), endpoint: 1)
+    try await television.invoke(KeypadInput.SendKey(keyCode: .volumeDown), endpoint: 1)
 
     let power = try await washer.read(ElectricalPowerMeasurement.activePower, endpoint: 1)
     print(power?.watts ?? 0, "W")

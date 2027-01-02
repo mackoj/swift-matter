@@ -96,8 +96,11 @@ struct Scenario {
         "sensor": Scenario(clusters: [AmbientContextSensing.id]),
     ]
 
+    static func named(_ name: String) -> Scenario? { all[name] ?? media[name] }
+
     func run(on node: MatterNode) async throws {
-        let found = try await readHomeClusters(of: node).union(readEnergyClusters(of: node))
+        let found = try await readHomeClusters(of: node)
+            .union(readEnergyClusters(of: node)).union(readMediaClusters(of: node))
         let lacking = clusters.subtracting(found)
         guard lacking.isEmpty else { throw Failure(step: "find \(lacking)") }
         try await drive(node)

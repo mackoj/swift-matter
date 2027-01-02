@@ -25,6 +25,7 @@ Read `CONSTRAINTS.md` before writing code. Do not weaken it to make a change pas
 - Generated clusters: `Tools/generate.sh` writes `Sources/*/Generated` from the SDK's `controller-clusters.matter`, pinned by commit and checksum. Never edit its output: names, units, defaults and documentation are in the notes of `Tools/Sources/ClusterGenerator`, in our own words. A cluster that this file leaves out is described in its `Additions.swift`, and one that shares a base with others is in its `FamilyMembers.swift`. Never read the SDK's `data_model/` XML for it: its licence forbids derived works.
 - Budgets: `swift package benchmark thresholds check` in `Benchmarks/` checks the allocations and the time of commissioning and reads, and `Benchmarks/size.sh` the size. Allocations are a little above what was measured, and times ten times above, since they depend on the machine. To exceed one, raise it in the same change and say in the pull request what users get for it.
 - `Interop/run.sh` runs the library against the Matter SDK in Linux containers, in both directions. Passing against ourselves proves little: the SDK reads attributes back in another order, for one.
+- `Interop/run.sh vectors` writes `Tests/MatterTests/ClusterVectors.swift` again, from what `chip-tool` sends. Run it when one of its clusters changes its name or its description, and don't edit the file.
 - `Interop/run.sh certification [<TC_…>…]` runs the SDK's certification tests against the device: all of them take half an hour. Run it when a change touches the device.
 
 ## Agent skills

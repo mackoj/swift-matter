@@ -5,9 +5,10 @@
 #   2. interop-controller commissions and uses chip-lighting-app;
 #   3. the SDK's certification scripts test interop-device.
 #
-# Usage: Interop/run.sh [device|controller|certification [<test>…]]    SKIP_BUILD=1 reuses the last build.
+# Usage: Interop/run.sh [device|controller|certification [<test>…]|vectors]    SKIP_BUILD=1 reuses the last build.
 #
-# Without an argument it runs 1 and 2: the certification scripts take half an hour.
+# Without an argument it runs 1 and 2: the certification scripts take half an hour. `vectors` writes what chip-tool sends
+# for the clusters that few of these programs have, in Tests/MatterTests/ClusterVectors.swift.
 #
 # Needs Apple's `container` or Docker (CONTAINER=docker). The first run downloads the SDK's
 # image, about 3 GB.
@@ -54,8 +55,28 @@ run() {
         "$sdk_image" "/interop/$1.sh" "${@:2}"
 }
 
+# The clusters of media, cameras, network gear and certificates.
+vector_clusters=(
+    Messages WakeOnLan Channel TargetNavigator MediaPlayback MediaInput AudioOutput KeypadInput ContentLauncher
+    ApplicationLauncher ApplicationBasic AccountLogin ContentControl ContentAppObserver ZoneManagement
+    CameraAvStreamManagement CameraAvSettingsUserLevelManagement WebRTCTransportProvider WebRTCTransportRequestor
+    PushAvStreamTransport Chime WiFiNetworkManagement ThreadBorderRouterManagement ThreadNetworkDirectory
+    EcosystemInformation CommissionerControl JointFabricDatastore JointFabricAdministrator TlsCertificateManagement
+    TlsClientManagement
+)
+make_vectors() {
+    # It also fetches the description of the clusters, in Tools/.build.
+    "$root/Tools/generate.sh" --check >/dev/null
+    "$container" run --rm --cpus 6 --cap-add NET_ADMIN --volume "$root/Interop:/interop:ro" \
+        --volume "$root:/swift-matter" --entrypoint /bin/bash "$sdk_image" /interop/vectors.sh \
+        "$(cd "$root" && echo Tools/.build/controller-clusters-*.matter | sed 's|^|/swift-matter/|')" \
+        /swift-matter/Sources/MatterClusters/Generated /swift-matter/Tests/MatterTests/ClusterVectors.swift \
+        "${@:-${vector_clusters[@]}}"
+}
+
 case "${1:-all}" in
     device | controller) run "$@" ;;
+    vectors) make_vectors "${@:2}" ;;
     certification)
         fetch_sdk_sources
         run "$@"

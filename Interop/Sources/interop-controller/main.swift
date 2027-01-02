@@ -73,7 +73,7 @@ func run() async throws {
         try check(try await !readHomeClusters(of: light).isEmpty, "read the clusters of a home")
         return await controller.stop()
     }
-    if let scenario = Scenario.all[CommandLine.arguments.last ?? ""] {
+    if let scenario = Scenario.named(CommandLine.arguments.last ?? "") {
         try await scenario.run(on: light)
         return await controller.stop()
     }
