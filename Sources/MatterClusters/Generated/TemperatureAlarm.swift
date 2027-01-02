@@ -4,7 +4,7 @@
 public import Matter
 
 /// Temperature Alarm (application cluster specification, section 2.17): a temperature out of its range. Provisional in
-/// Matter 1.6.1 itself, so it can still change.
+/// the Matter SDK, so it can still change.
 public enum TemperatureAlarm: AlarmCluster {
     public static let id: ClusterID = 0x0064
 

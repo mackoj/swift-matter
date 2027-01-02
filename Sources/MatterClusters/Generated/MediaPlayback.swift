@@ -48,9 +48,9 @@ public enum MediaPlayback: Cluster {
     public static let activeTextTrack = Attribute<Track?>(0x0009)
     /// `nil` when there are none. Optional.
     public static let availableTextTracks = Attribute<[Track]?>(0x000a)
-    /// What the media allows now. Provisional in Matter 1.6.1 itself, so it can still change. Provisional.
+    /// What the media allows now. Provisional in the Matter SDK, so it can still change. Provisional.
     public static let availableCommands = Attribute<[CommandID]?>(0x000b)
-    /// What is playing. Provisional in Matter 1.6.1 itself, so it can still change. Provisional.
+    /// What is playing. Provisional in the Matter SDK, so it can still change. Provisional.
     public static let contentInfo = Attribute<ContentInfo?>(0x000c)
 
     /// Plays, at the normal speed.
@@ -377,7 +377,7 @@ public enum MediaPlayback: Cluster {
         }
     }
 
-    /// What is playing. Provisional in Matter 1.6.1 itself, so it can still change.
+    /// What is playing. Provisional in the Matter SDK, so it can still change.
     public struct ContentInfo: TLVConvertible {
         public var contentType: MediaType
         public var title: String??

@@ -110,10 +110,10 @@ extension Generator {
         ])
 
     private static let scenes = ClusterNotes(
-        source: "ScenesManagement",
+        source: "ScenesManagement", module: .matter,
         doc:
             "Scenes Management (application cluster specification, section 1.4): states that the endpoint remembers, to "
-            + "come back to them. Provisional: the next version of Matter may change it.",
+            + "come back to them.",
         features: ["kSceneNames": "Scenes keep their name."],
         attributes: [
             "sceneTableSize": "How many scenes there is room for, all fabrics together.",
@@ -163,8 +163,8 @@ extension Generator {
     private static let groupcast = ClusterNotes(
         source: "Groupcast",
         doc:
-            "Groupcast (core specification, section 11.27): the groups of a node, and their keys. Provisional: the next "
-            + "version of Matter may change it.",
+            "Groupcast (core specification, section 11.27): the groups of a node, and their keys. Provisional in the "
+            + "Matter SDK, so it can still change.",
         features: [
             "kListener": "The node obeys groups.", "kSender": "The node commands groups.",
             "kPerGroup": "Each group can have an address of its own.",

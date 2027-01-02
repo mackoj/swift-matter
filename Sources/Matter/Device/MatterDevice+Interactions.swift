@@ -197,7 +197,7 @@ extension MatterDevice {
         let value: TLVValue =
             switch server.source {
             case .stored(let initial): values[path] ?? initial
-            case .computed(let compute): compute(self, fabric)
+            case .computed(let compute): compute(self, path.endpoint ?? 0, fabric)
             }
         guard let sensitive = server.sensitiveFields, case .array(let items) = value else { return value }
         return .array(

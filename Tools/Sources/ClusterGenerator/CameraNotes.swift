@@ -5,7 +5,7 @@ extension Generator {
         webRTCTransportRequestor, pushAvStreamTransport, zoneManagement, chime,
     ]
 
-    private static let provisional = " Provisional in Matter 1.6.1 itself, so it can still change."
+    private static let provisional = " Provisional in the Matter SDK, so it can still change."
     private static let newer = " Others may come from a newer device."
     private static let usage = "CameraAvStreamManagement.StreamUsage"
     private static let viewport = "CameraAvStreamManagement.Viewport"

@@ -27,7 +27,11 @@ public struct Generator {
     /// The files of the library's clusters, by path: `Matter/OnOff.swift`.
     public func files() throws -> [String: String] {
         var files = try files(Self.notes, families: Self.families)
-        if !deviceTypes.isEmpty { files["MatterClusters/Names.swift"] = names() }
+        if !deviceTypes.isEmpty {
+            files["MatterClusters/Names.swift"] = names()
+            var writer = NamesWriter(clusters: description.clusters, deviceTypes: deviceTypes)
+            files["MatterTesting/Requirements.swift"] = try writer.requirements()
+        }
         return files
     }
 

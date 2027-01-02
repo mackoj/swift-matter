@@ -29,7 +29,7 @@ private let maximumFabrics = 5
 /// The clusters of endpoint 0.
 extension MatterDevice {
     static func descriptor(of id: EndpointID, in endpoints: [EndpointID: DeviceEndpoint]) -> ClusterServer {
-        var cluster = ClusterServer.Builder<Descriptor>(revision: 2)
+        var cluster = ClusterServer.Builder<Descriptor>(revision: 3)
         cluster.add(Descriptor.deviceTypes, endpoints[id]?.deviceTypes ?? [])
         cluster.add(
             Descriptor.serverClusters, ((endpoints[id]?.clusters.map(\.id) ?? []) + [Descriptor.id]).sorted())
@@ -73,9 +73,9 @@ extension MatterDevice {
     }
 
     private static func basicInformation(_ configuration: DeviceConfiguration) -> ClusterServer {
-        var cluster = ClusterServer.Builder<BasicInformation>(revision: 4)
-        // Data model revision 18 and specification 1.4.
-        cluster.server.add(0x0000, .uint(18))
+        var cluster = ClusterServer.Builder<BasicInformation>(revision: 5)
+        // Data model revision 19 and specification 1.4.2, the first where the lights must have scenes.
+        cluster.server.add(0x0000, .uint(19))
         cluster.add(BasicInformation.vendorName, configuration.vendorName)
         cluster.add(BasicInformation.vendorID, configuration.vendorID)
         cluster.add(BasicInformation.productName, configuration.productName)
@@ -92,7 +92,7 @@ extension MatterDevice {
         cluster.server.add(0x0012, .string(configuration.uniqueID))
         // Three sessions and three subscriptions per fabric, the least a device may offer.
         cluster.server.add(0x0013, .fields([0: .uint(3), 1: .uint(3)]))
-        cluster.server.add(0x0015, .uint(0x0104_0000))
+        cluster.server.add(0x0015, .uint(0x0104_0200))
         cluster.server.add(0x0016, .uint(1))
         cluster.add(BasicInformation.StartUp.self)
         cluster.add(BasicInformation.ShutDown.self)
@@ -177,13 +177,14 @@ extension MatterDevice {
     }
 
     private static func operationalCredentials() -> ClusterServer {
-        var cluster = ClusterServer(id: 0x003e, revision: 1)
-        cluster.add(0x0000, read: .administer, sensitive: [1, 2]) { device, _ in
+        var cluster = ClusterServer(id: 0x003e, revision: 2)
+        // An administrator sees those of the other fabrics too, to verify their vendors.
+        cluster.add(0x0000, read: .administer, sensitive: []) { device, _ in
             .array(
                 device.fabrics.map {
                     .fields([
                         1: .bytes($0.certificate.encoded), 2: $0.intermediate.map { .bytes($0.encoded) } ?? .null,
-                        0xfe: $0.index.tlv,
+                        3: $0.vendorSigner.map { .bytes($0) }, 0xfe: $0.index.tlv,
                     ])
                 })
         }
@@ -192,7 +193,7 @@ extension MatterDevice {
                 device.fabrics.map {
                     .fields([
                         1: .bytes($0.root.publicKey), 2: $0.vendorID.tlv, 3: $0.fabricID.tlv, 4: $0.nodeID.tlv,
-                        5: .string($0.label), 0xfe: $0.index.tlv,
+                        5: .string($0.label), 6: $0.vendorStatement.map { .bytes($0) }, 0xfe: $0.index.tlv,
                     ])
                 })
         }
@@ -240,6 +241,13 @@ extension MatterDevice {
         cluster.on(0x0b) { fields, context in
             try await context.device.addRoot(fields.field(0).octets(), context: context)
             return nil
+        }
+        cluster.on(0x0c, isFabricScoped: true) { fields, context in
+            try await context.device.setVendorProof(.init(tlv: fields), context: context)
+            return nil
+        }
+        cluster.on(0x0d, response: 0x0e) { fields, context in
+            try await context.device.signVendorProof(.init(tlv: fields), context: context).tlv
         }
         return cluster
     }
@@ -536,8 +544,12 @@ extension MatterDevice {
             label: old.label)
         {
         case .failure(let refusal): return refusal.response
-        case .success(let new):
+        case .success(var new):
             guard new.fabricID == old.fabricID else { return Self.response(.invalidCertificate) }
+            // There is an intermediate certificate or a signer of the vendor's statement, not both.
+            guard new.intermediate == nil || old.vendorSigner == nil else { return Self.response(.missingRequest) }
+            new.vendorStatement = old.vendorStatement
+            new.vendorSigner = old.vendorSigner
             fabrics[position] = new
             self.failSafe?.credentials = .used
             markFabricsChanged()
@@ -559,6 +571,56 @@ extension MatterDevice {
         markFabricsChanged()
         try await save()
         return Self.response(.ok, fabric: context.fabric)
+    }
+
+    /// Keeps what proves the vendor of a fabric (section 11.18.6.14). Empty bytes remove it.
+    fileprivate func setVendorProof(
+        _ proof: OperationalCredentials.SetVIDVerificationStatement, context: CommandContext
+    ) async throws {
+        guard proof.vendorID != nil || proof.vidVerificationStatement != nil || proof.vendorVerification != nil else {
+            throw InteractionStatus.invalidCommand
+        }
+        let (statement, signer) = (proof.vidVerificationStatement?.bytes, proof.vendorVerification?.bytes)
+        guard proof.vendorID.map({ (1...0xfff4).contains($0.rawValue) }) ?? true,
+            [nil, 0, Self.vendorStatementSize].contains(statement?.count), signer?.count ?? 0 <= 400,
+            let position = fabrics.firstIndex(where: { $0.index == context.fabric })
+        else { throw InteractionStatus.constraintError }
+        let old = fabrics[position]
+        guard signer == nil || old.intermediate == nil else { throw InteractionStatus.invalidCommand }
+
+        var new = old
+        if let vendor = proof.vendorID { new.vendorID = vendor }
+        if let statement { new.vendorStatement = statement.isEmpty ? nil : statement }
+        if let signer { new.vendorSigner = signer.isEmpty ? nil : signer }
+        guard new != old else { return }
+        fabrics[position] = new
+        // The fail-safe of another fabric must not undo it.
+        if let saved = failSafe?.fabrics.firstIndex(of: old) { failSafe?.fabrics[saved] = new }
+        markFabricsChanged()
+        try await save()
+    }
+
+    /// A version, the identifier of the signer's key and a signature.
+    private static var vendorStatementSize: Int { 1 + 20 + 64 }
+
+    /// Signs with the key of a fabric, so that an administrator of any fabric can verify its vendor (section 6.4.10).
+    fileprivate func signVendorProof(
+        _ request: OperationalCredentials.SignVIDVerificationRequest, context: CommandContext
+    ) async throws -> OperationalCredentials.SignVIDVerificationResponse {
+        guard request.challenge.bytes.count == 32,
+            let fabric = fabrics.first(where: { $0.index == request.fabricIndex })
+        else { throw InteractionStatus.constraintError }
+        guard let session = await layer.session(context.session) else { throw ProtocolError.closed }
+        let version: UInt8 = 1
+        let binding =
+            [version] + fabric.root.publicKey + fabric.fabricID.rawValue.bigEndianBytes
+            + fabric.vendorID.rawValue.bigEndianBytes
+        let message =
+            [version] + request.challenge.bytes + session.attestationChallenge + [fabric.index.rawValue] + binding
+            + (fabric.vendorStatement ?? [])
+        return .init(
+            fabricIndex: fabric.index, fabricBindingVersion: version,
+            signature: OctetString(try fabric.key.sign(message)))
     }
 
     fileprivate func removeFabric(_ index: FabricIndex, context: CommandContext) async throws -> TLVValue {

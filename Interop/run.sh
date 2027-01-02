@@ -37,14 +37,16 @@ mkdir -p "$build"
 sdk_commit="b48a0d3cfe1b401f3234c77761a8fa8692777945"
 sdk_sources="$root/Interop/.build/sdk"
 fetch_sdk_sources() {
-    [ "$(git -C "$sdk_sources" rev-parse HEAD 2>/dev/null)" = "$sdk_commit" ] && return
+    [ "$(git -C "$sdk_sources" rev-parse HEAD 2>/dev/null)" = "$sdk_commit" ] &&
+        ls "$sdk_sources"/src/app/tests/suites/certification/Test_TC_S_* >/dev/null 2>&1 && return
     rm -rf "$sdk_sources"
     git init --quiet "$sdk_sources"
     git -C "$sdk_sources" remote add origin https://github.com/project-chip/connectedhomeip
     git -C "$sdk_sources" sparse-checkout set --no-cone /SPECIFICATION_VERSION /scripts/tests/chipyaml/ \
         /scripts/tests/chiptest/ /src/app/zap-templates/zcl/data-model/chip/ \
         '/src/app/tests/suites/certification/Test_TC_OO_*' '/src/app/tests/suites/certification/Test_TC_LVL_*' \
-        '/src/app/tests/suites/certification/Test_TC_CC_*' \
+        '/src/app/tests/suites/certification/Test_TC_CC_*' '/src/app/tests/suites/certification/Test_TC_S_*' \
+        '/src/app/tests/suites/certification/Test_TC_I_*' \
         /src/app/tests/suites/certification/PICS.yaml /src/app/tests/suites/certification/ci-pics-values
     git -C "$sdk_sources" fetch --quiet --depth 1 --filter blob:none origin "$sdk_commit"
     git -C "$sdk_sources" checkout --quiet FETCH_HEAD

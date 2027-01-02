@@ -4,7 +4,7 @@
 public import Matter
 
 /// Joint Fabric Administrator (core specification, section 11.25): how several apps come to share one fabric.
-/// Provisional in Matter 1.6.1 itself, so it can still change.
+/// Provisional in the Matter SDK, so it can still change.
 public enum JointFabricAdministrator: Cluster {
     public static let id: ClusterID = 0x0753
 

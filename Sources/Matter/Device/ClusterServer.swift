@@ -51,7 +51,7 @@ public struct ClusterServer: Sendable {
         enum Source: Sendable {
             case stored(TLVValue)
             /// Computed from the device's state.
-            case computed(@Sendable (isolated MatterDevice, FabricIndex?) -> TLVValue)
+            case computed(@Sendable (isolated MatterDevice, EndpointID, FabricIndex?) -> TLVValue)
         }
 
         var source: Source
@@ -125,7 +125,9 @@ public struct ClusterServer: Sendable {
         _ id: AttributeID, read: AccessPrivilege = .view, sensitive: Set<UInt8>? = nil,
         computed: @escaping @Sendable (isolated MatterDevice, FabricIndex?) -> TLVValue
     ) {
-        attributes[id] = AttributeServer(source: .computed(computed), readPrivilege: read, sensitiveFields: sensitive)
+        attributes[id] = AttributeServer(
+            source: .computed { device, _, fabric in computed(device, fabric) }, readPrivilege: read,
+            sensitiveFields: sensitive)
     }
 
     mutating func add(_ id: EventID, priority: EventPriority, read: AccessPrivilege = .view) {
@@ -201,6 +203,9 @@ public struct ClusterServer: Sendable {
         }
     }
 
+    package func has(_ attribute: AttributeID) -> Bool { attributes[attribute] != nil }
+    package func has(_ command: CommandID) -> Bool { commands[command] != nil }
+
     /// The attributes every cluster has (section 7.13).
     static func isGlobal(_ id: AttributeID) -> Bool {
         [.generatedCommandList, .acceptedCommandList, .attributeList, .featureMap, .clusterRevision].contains(id)
@@ -245,14 +250,16 @@ extension DeviceEndpoint {
     public static func onOffLight(id: EndpointID, isOn: Bool = false) -> DeviceEndpoint {
         DeviceEndpoint(
             id: id, deviceTypes: [.init(id: 0x0100, revision: 3)],
-            clusters: [.identify(type: 2), .groups(), .onOff(isOn: isOn)])
+            clusters: [.identify(type: 2), .groups(), .scenes(), .onOff(isOn: isOn)])
     }
 
     /// A light with a brightness.
     public static func dimmableLight(id: EndpointID, isOn: Bool = false, level: UInt8 = 254) -> DeviceEndpoint {
         DeviceEndpoint(
             id: id, deviceTypes: [.init(id: 0x0101, revision: 3)],
-            clusters: [.identify(type: 2), .groups(), .onOff(isOn: isOn), .levelControl(level: level)])
+            clusters: [
+                .identify(type: 2), .groups(), .scenes(), .onOff(isOn: isOn), .levelControl(level: level),
+            ])
     }
 
     /// A white light with a brightness, warm or cold.
@@ -270,7 +277,7 @@ extension DeviceEndpoint {
         DeviceEndpoint(
             id: id, deviceTypes: [.init(id: 0x010c, revision: 4)],
             clusters: [
-                .identify(type: 2), .groups(), .onOff(isOn: isOn), .levelControl(level: level),
+                .identify(type: 2), .groups(), .scenes(), .onOff(isOn: isOn), .levelControl(level: level),
                 .colorTemperatureControl(mireds: mireds, range: range),
             ])
     }
@@ -290,7 +297,7 @@ extension DeviceEndpoint {
         DeviceEndpoint(
             id: id, deviceTypes: [.init(id: 0x010d, revision: 4)],
             clusters: [
-                .identify(type: 2), .groups(), .onOff(isOn: isOn), .levelControl(level: level),
+                .identify(type: 2), .groups(), .scenes(), .onOff(isOn: isOn), .levelControl(level: level),
                 .colorControl(color, range: range),
             ])
     }
@@ -298,8 +305,8 @@ extension DeviceEndpoint {
     /// A socket that turns on and off.
     public static func plug(id: EndpointID, isOn: Bool = false) -> DeviceEndpoint {
         DeviceEndpoint(
-            id: id, deviceTypes: [.init(id: 0x010a, revision: 3)],
-            clusters: [.identify(type: 2), .groups(), .onOff(isOn: isOn)])
+            id: id, deviceTypes: [.init(id: 0x010a, revision: 4)],
+            clusters: [.identify(type: 2), .groups(), .scenes(), .onOff(isOn: isOn)])
     }
 
     /// - Parameters:
@@ -369,15 +376,11 @@ extension ClusterServer {
         }
         cluster.on(OnOff.OffWithEffect.self) { _, context in
             // The effect is up to the device, and this one has none.
-            try await context.set(OnOff.onOff, to: false)
-            try await context.set(OnOff.globalSceneControl, to: false)
+            try await context.device.turnOffKeepingScene(context)
             return NoFields()
         }
         cluster.on(OnOff.OnWithRecallGlobalScene.self) { _, context in
-            // Without scenes, there is nothing to recall but the light itself.
-            if await context.value(of: OnOff.globalSceneControl) == false {
-                try await context.set(OnOff.onOff, to: true)
-            }
+            try await context.device.turnOnRecallingScene(context)
             return NoFields()
         }
         cluster.on(OnOff.OnWithTimedOff.self) { command, context in
@@ -391,13 +394,20 @@ extension ClusterServer {
         return cluster.server
     }
 
+    /// Lets controllers ask the endpoint to show itself. The app does it while ``Identify/identifyTime`` isn't zero, which
+    /// is also how it hears of an effect: a blink lasts a second, and a breath fifteen.
+    ///
     /// - Parameter type: how the device shows itself: 0 for not at all, 2 for a visible indicator.
     public static func identify(type: UInt8) -> ClusterServer {
-        var cluster = ClusterServer.Builder<Identify>(revision: 5)
+        var cluster = ClusterServer.Builder<Identify>(revision: 6)
         cluster.add(Identify.identifyTime, .zero, write: .operate)
         cluster.add(Identify.identifyType, type)
         cluster.on(Identify.Identify.self, privilege: .manage) { command, context in
             await context.device.identify(for: command.time, endpoint: context.endpoint)
+            return NoFields()
+        }
+        cluster.on(Identify.TriggerEffect.self, privilege: .manage) { command, context in
+            await context.device.show(command.effect, endpoint: context.endpoint)
             return NoFields()
         }
         return cluster.server

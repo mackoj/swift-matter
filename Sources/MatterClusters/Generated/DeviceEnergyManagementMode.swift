@@ -4,7 +4,7 @@
 public import Matter
 
 /// Device Energy Management Mode (application cluster specification, section 9.8): who may manage the energy of an
-/// appliance. Provisional in Matter itself.
+/// appliance. Provisional in the Matter SDK.
 public enum DeviceEnergyManagementMode: ModeCluster {
     public static let id: ClusterID = 0x009f
 

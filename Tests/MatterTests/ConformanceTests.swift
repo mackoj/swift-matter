@@ -146,6 +146,65 @@ extension MatterDevice {
         #expect(await device.layer.resumptions.isEmpty)
     }
 
+    /// Any administrator can verify the vendor of a fabric (core specification, section 6.4.10).
+    @Test func theVendorOfAFabricCanBeVerified() async throws {
+        // Given
+        let home = Home()
+        let storage = InMemoryStorage()
+        let device = try await home.device(storage: storage)
+        let controller = try await home.controller()
+        let node = try await controller.commission(code: try code(), attestation: policy)
+        let session = try await controller.connect(to: node.id)
+        let client = InteractionClient(layer: await controller.layer, session: session)
+        typealias Statement = OperationalCredentials.SetVIDVerificationStatement
+        typealias Request = OperationalCredentials.SignVIDVerificationRequest
+        func set(_ statement: Statement) async -> InteractionStatus? {
+            await status {
+                _ = try await client.invoke(path(Self.credentials, 0x0c), fields: statement.tlv, isTimed: false)
+            }
+        }
+        func sign(_ request: Request) async throws -> OperationalCredentials.SignVIDVerificationResponse {
+            try .init(
+                tlv: await client.invoke(path(Self.credentials, 0x0d), fields: request.tlv, isTimed: false) ?? .null)
+        }
+        let fabric = try #require(await device.fabrics.first)
+        let challenge = randomBytes(32)
+        let proof = [0x21] + randomBytes(84)
+
+        // When
+        #expect(await set(Statement(vendorID: 0x1234, vidVerificationStatement: OctetString(proof))) == .success)
+        let response = try await sign(Request(fabricIndex: fabric.index, challenge: OctetString(challenge)))
+
+        // Then
+        var binding: [UInt8] = [1] + fabric.root.publicKey
+        binding += fabric.fabricID.rawValue.bigEndianBytes + [0x12, 0x34]
+        let keys = try #require(await client.layer.session(.secure(session)))
+        var message: [UInt8] = [1] + challenge + keys.attestationChallenge
+        message += [fabric.index.rawValue] + binding + proof
+        #expect(response.fabricIndex == fabric.index && response.fabricBindingVersion == 1)
+        #expect(
+            SigningKey.isValid(
+                signature: response.signature.bytes, of: message, by: fabric.certificate.publicKey))
+        #expect(await device.fabrics.first?.vendorID == 0x1234)
+        let saved = try #require(await device.fabrics.first)
+        #expect(try Fabric(tlv: saved.tlv) == saved && saved.vendorStatement == proof)
+
+        // Then: what is wrong is refused
+        #expect(await set(Statement()) == .invalidCommand)
+        #expect(await set(Statement(vendorID: 0)) == .constraintError)
+        #expect(await set(Statement(vidVerificationStatement: OctetString([1]))) == .constraintError)
+        #expect(
+            await status { _ = try await sign(Request(fabricIndex: 9, challenge: OctetString(challenge))) }
+                == .constraintError)
+        #expect(
+            await status { _ = try await sign(Request(fabricIndex: fabric.index, challenge: OctetString([1]))) }
+                == .constraintError)
+
+        // When: empty bytes remove it
+        #expect(await set(Statement(vidVerificationStatement: OctetString([]))) == .success)
+        #expect(await device.fabrics.first?.vendorStatement == nil)
+    }
+
     /// TC_IDM_2_2
     @Test func everyClusterHasOnlyTheGlobalAttributesInCommon() async throws {
         let home = Home()
@@ -153,7 +212,7 @@ extension MatterDevice {
         let client = try await administrator(home)
         #expect(
             await status { _ = try await client.read([AttributePath(endpoint: 1, attribute: 0)]) } == .invalidAction)
-        #expect(try await client.read([AttributePath(endpoint: 1, attribute: .clusterRevision)]).count == 5)
+        #expect(try await client.read([AttributePath(endpoint: 1, attribute: .clusterRevision)]).count == 6)
     }
 
     /// TC_IDM_4_2

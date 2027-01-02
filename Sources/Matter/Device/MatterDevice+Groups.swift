@@ -85,7 +85,7 @@ extension MatterDevice {
 
     // MARK: Keys
 
-    private func fabric(_ context: CommandContext) throws -> FabricIndex {
+    func fabric(_ context: CommandContext) throws -> FabricIndex {
         guard let fabric = context.fabric else { throw InteractionStatus.unsupportedAccess }
         return fabric
     }
@@ -216,6 +216,9 @@ extension MatterDevice {
             guard group.fabric == index, isRemoved(group.id) else { return group }
             return group.keeping { $0 != context.endpoint }
         }
+        removeScenes {
+            $0.fabric == index && $0.endpoint == context.endpoint && $0.group != 0 && isRemoved($0.group)
+        }
         try await saveGroups()
     }
 
@@ -227,6 +230,7 @@ extension MatterDevice {
 
     /// Forgets the keys and the groups of a fabric that leaves. ``updateGroups()`` must follow.
     func forgetGroups(of fabric: FabricIndex) {
+        forgetScenes(of: fabric)
         groupKeySets[fabric] = nil
         removeKeyMapEntries { $0[0xfe] == fabric.tlv }
         guard groups.contains(where: { $0.fabric == fabric }) else { return }

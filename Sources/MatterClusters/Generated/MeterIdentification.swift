@@ -3,8 +3,8 @@
 
 public import Matter
 
-/// Meter Identification (application cluster specification, section 9.10): the meter of a supplier. Provisional in
-/// Matter 1.6.1 itself, so it can still change.
+/// Meter Identification (application cluster specification, section 9.10): the meter of a supplier. Provisional in the
+/// Matter SDK, so it can still change.
 public enum MeterIdentification: Cluster {
     public static let id: ClusterID = 0x0b06
 

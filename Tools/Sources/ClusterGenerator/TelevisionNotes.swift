@@ -5,7 +5,7 @@ extension Generator {
         contentLauncher, applicationLauncher, applicationBasic, accountLogin, contentControl, contentAppObserver,
     ]
 
-    private static let provisional = " Provisional in Matter 1.6.1 itself, so it can still change."
+    private static let provisional = " Provisional in the Matter SDK, so it can still change."
     private static let newer = " Others may come from a newer device."
     private static let appData = FieldNote(doc: "For the app, which says what it means.")
 

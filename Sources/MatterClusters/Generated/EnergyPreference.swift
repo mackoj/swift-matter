@@ -4,7 +4,7 @@
 public import Matter
 
 /// Energy Preference (application cluster specification, section 9.7): what the user prefers, such as comfort or a low
-/// bill. Provisional in Matter 1.6.1 itself, so it can still change.
+/// bill. Provisional in the Matter SDK, so it can still change.
 public enum EnergyPreference: Cluster {
     public static let id: ClusterID = 0x009b
 

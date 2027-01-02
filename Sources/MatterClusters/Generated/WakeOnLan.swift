@@ -10,7 +10,6 @@ public enum WakeOnLan: Cluster {
 
     /// 12 hexadecimal digits, without separators. Optional.
     public static let macAddress = Attribute<String>(0x0000)
-    /// The 16 bytes of an IPv6 address. Provisional in Matter 1.6.1 itself, so it can still change. Provisional,
-    /// optional.
+    /// The 16 bytes of an IPv6 address. Provisional in the Matter SDK, so it can still change. Provisional, optional.
     public static let linkLocalAddress = Attribute<OctetString>(0x0001)
 }

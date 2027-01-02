@@ -6,7 +6,7 @@ extension Generator {
         tlsClientManagement,
     ]
 
-    private static let provisional = " Provisional in Matter 1.6.1 itself, so it can still change."
+    private static let provisional = " Provisional in the Matter SDK, so it can still change."
     private static let newer = " Others may come from a newer device."
     private static let dataset = "A dataset of Thread, in the encoding of Thread: a network and its key."
 

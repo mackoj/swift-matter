@@ -4,7 +4,7 @@
 public import Matter
 
 /// Electrical Grid Conditions (application cluster specification, section 9.13): how clean the electricity is, now and
-/// later. Provisional in Matter 1.6.1 itself, so it can still change.
+/// later. Provisional in the Matter SDK, so it can still change.
 public enum ElectricalGridConditions: Cluster {
     public static let id: ClusterID = 0x00a0
 

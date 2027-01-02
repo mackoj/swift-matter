@@ -156,6 +156,9 @@ public actor MatterDevice {
     var groupKeySets: [FabricIndex: [UInt16: TLVValue]] = [:]
     var groups: [EndpointGroup] = []
     var groupUpdate: Task<Void, Never>?
+    var scenes: [Scene] = []
+    /// The last scene of each fabric on each endpoint, and whether the endpoint still is as it says.
+    var currentScenes: [(key: Scene.Key, isValid: Bool)] = []
     var rebootCount: UInt16 = 0
     /// The index given last. The next fabric gets the one after, so that nobody takes it for one that left.
     var lastFabricIndex: UInt8 = 0
@@ -372,7 +375,8 @@ public actor MatterDevice {
     ) async throws {
         try checkIsRunning()
         let path = AttributePath(attribute, endpoint: endpoint)
-        guard values[path] != nil else { throw InteractionStatus.unsupportedAttribute }
+        guard let old = values[path] else { throw InteractionStatus.unsupportedAttribute }
+        if old != value.tlv, Self.isHeldByScenes(path) { leaveScene(endpoint) }
         if path.cluster == OnOff.id, path.attribute == OnOff.onOff.id, let isOn = value as? Bool {
             switchLight(isOn, endpoint: endpoint)
         } else {
@@ -431,6 +435,20 @@ public actor MatterDevice {
                 // Subscribers can count too: they hear of the start and of the end.
                 await self?.setValue(left.tlv, at: path, isReported: left == 0)
             }
+        }
+    }
+
+    /// Shows an effect for as long as it lasts.
+    func show(_ effect: Identify.Effect, endpoint: EndpointID) {
+        let isShowing = value(of: Identify.identifyTime, endpoint: endpoint) ?? .zero > .zero
+        switch effect {
+        case .breathe: identify(for: .seconds(15), endpoint: endpoint)
+        case .channelChange: identify(for: .seconds(8), endpoint: endpoint)
+        case .stop: identify(for: .zero, endpoint: endpoint)
+        // The end of the effect under way.
+        case .finish: if isShowing { identify(for: .seconds(1), endpoint: endpoint) }
+        // A device blinks when it doesn't know the effect (application cluster specification, section 1.2.5.1).
+        default: identify(for: .seconds(1), endpoint: endpoint)
         }
     }
 
@@ -566,6 +584,7 @@ public actor MatterDevice {
                 groupKeySets.flatMap { fabric, sets in sets.values.map { .fields([0: fabric.tlv, 1: $0]) } }),
             4: rebootCount.tlv, 5: lastFabricIndex.tlv, 6: eventLog.reserveNumbers().tlv,
             7: configuration.savesEventLog ? .array(eventLog.entries.map(\.tlv)) : nil, 8: .array(groups.map(\.tlv)),
+            9: .array(scenes.map(\.tlv)),
         ]).encoded()
         let previous = saving
         let storage = storage
@@ -593,6 +612,10 @@ public actor MatterDevice {
             }
             // Older versions had no groups.
             groups = try tlv[8]?.elements().compactMap { try EndpointGroup(tlv: $0).keeping(where: hasGroups) } ?? []
+            // Version 0.7 is the first with scenes.
+            scenes =
+                try tlv[9]?.elements().map { try Scene(tlv: $0) }
+                .filter { cluster(ScenesManagement.id, on: $0.key.endpoint) != nil } ?? []
             rebootCount = try tlv.field(4).unsigned()
             // Version 0.1.0 did not keep it.
             lastFabricIndex = try tlv[5]?.unsigned() ?? fabrics.map(\.index.rawValue).max() ?? 0

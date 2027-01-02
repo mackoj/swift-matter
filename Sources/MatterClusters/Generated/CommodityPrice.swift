@@ -4,7 +4,7 @@
 public import Matter
 
 /// Commodity Price (application cluster specification, section 9.9): what energy costs, now and later. Provisional in
-/// Matter 1.6.1 itself, so it can still change.
+/// the Matter SDK, so it can still change.
 public enum CommodityPrice: Cluster {
     public static let id: ClusterID = 0x0095
 

@@ -5,19 +5,19 @@
 - `MatterClusters` is a new product, for the clusters that the protocol itself doesn't use: an app that doesn't import it
   [doesn't pay for them](docs/where-clusters-live.md). It has what any node can have, besides its function: the power
   source, the language and units, the clock, the diagnostics, the labels, the software updates, the bindings, the actions
-  and the scenes of a bridge, and how a node sleeps. `ScenesManagement` and `Groupcast` are provisional in Matter itself.
+  of a bridge, and how a node sleeps. `Groupcast` is provisional in the Matter SDK.
 - It also has the 50 clusters of sensors, closures, climate and appliances, such as `DoorLock`, `Thermostat`, `FanControl`,
   `WindowCovering` and `SmokeCoAlarm`. Those that are alike share a protocol, so one function shows any of them:
   `ModeCluster`, `OperationalStateCluster`, `AlarmCluster`, `ResourceMonitoringCluster` and
   `ConcentrationMeasurementCluster`. `SoilMeasurement`, `AmbientContextSensing` and `TemperatureAlarm` are provisional in
-  Matter itself.
+  the Matter SDK.
 - It also has the 15 clusters of energy, such as `ElectricalPowerMeasurement`, `EnergyEvse`, `WaterHeaterManagement` and
   `CommodityTariff`. Those of water heaters, preferences, prices, tariffs, meters, the grid and
-  `DeviceEnergyManagementMode` are provisional in Matter itself.
+  `DeviceEnergyManagementMode` are provisional in the Matter SDK.
 - It also has the 31 clusters of televisions, cameras, network gear, shared fabrics and TLS certificates, such as
   `MediaPlayback`, `ContentLauncher`, `CameraAvStreamManagement`, `WiFiNetworkManagement` and `JointFabricDatastore`. They
   are types to read, write and command with: the library has no TCP and no WebRTC, so it can't get the pictures of a
-  camera. `ContentControl` and `JointFabricAdministrator` are provisional in Matter itself.
+  camera. `ContentControl` and `JointFabricAdministrator` are provisional in the Matter SDK.
 - Their numbers have a unit: `Pressure`, `Flow`, `Illuminance`, `ElapsedSeconds`, `Money`, and for electricity `Voltage`,
   `ElectricCurrent`, `Power`, `Energy`, `Frequency` and those of reactive and apparent power.
 - It also has the names of the clusters, attributes, commands, events, device types and semantic tags of Matter 1.6.1,
@@ -31,6 +31,13 @@
 - `OnOff`, `LevelControl` and `ColorControl` are generated from the Matter SDK's own description, and complete: the
   finer hue, the color loop, the primaries, the frequency and the times of turning on and off are new. What they had
   keeps its name.
+- A device follows Matter 1.4.2. Its lights and plugs remember scenes, as that version requires, and come back to them with
+  their fades: `ScenesManagement` is in `Matter`, and `ClusterServer.scenes()` is for your own endpoints.
+- Administrators can check the vendor of each fabric of a device, and read the certificates of all its fabrics for that.
+- An endpoint shows the effects of `Identify.TriggerEffect` through `identifyTime`, as it does when it identifies itself.
+- `DeviceEndpoint.missingRequirements`, in `MatterTesting`, tells what an endpoint of yours lacks: the clusters and commands
+  that its type of device requires, and the attributes that its clusters do. The SDK's conformance tests pass on every
+  endpoint that the library offers.
 - `ClusterEnumeration` and `ClusterBitmap` are for a cluster's own types. They keep a value that a newer device sends.
 
 ## 0.6.0 (2027-01-01)

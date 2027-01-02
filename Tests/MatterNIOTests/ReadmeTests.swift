@@ -230,6 +230,10 @@ private struct NoDiscovery: MatterDiscovery {
         }
         let fan = DeviceEndpoint(
             id: 1, deviceTypes: [.init(id: 0x002b, revision: 2)], clusters: [.identify(type: 0), server])
+        #expect(
+            fan.missingRequirements.map(\.description) == [
+                "Fan requires the cluster Groups (0x4)", "Fan requires the cluster Fan Control (0x202)",
+            ])
         var configuration = try DeviceConfiguration(
             vendorID: .test, productID: 0x8000, vendorName: "Example", productName: "Fan", serialNumber: "0001",
             uniqueID: "5b1f0c", passcode: Passcode(20_202_021), discriminator: Discriminator(3840))
