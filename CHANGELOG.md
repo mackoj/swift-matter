@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2027-01-02)
+
+Every cluster, typed. Nothing breaks: what 0.6 had keeps its names and its types.
 
 - `MatterClusters` is a new product, for the clusters that the protocol itself doesn't use: an app that doesn't import it
   [doesn't pay for them](docs/where-clusters-live.md). It has what any node can have, besides its function: the power
