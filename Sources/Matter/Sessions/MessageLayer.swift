@@ -79,6 +79,8 @@ actor MessageLayer {
     private(set) var resumptions: [Resumption] = []
     private var unsecured: [SessionKey: UnsecuredPeer] = [:]
     private var exchanges: [Exchange: ExchangeState] = [:]
+    /// Whether something may still be sent for a conversation, such as an acknowledgement.
+    var hasOpenExchanges: Bool { !exchanges.isEmpty }
     private var unsecuredCounter = UInt32.random(in: 1...0x0fff_ffff)
     private var nextExchangeID = UInt16.random(in: 0 ... .max)
     private var nextWaiter: UInt64 = 0

@@ -185,6 +185,10 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
                 code: try code(), at: PeerAddress(host: "::1", port: port), attestation: policy)
             try await groups.add(node, endpoint: 1, to: kitchen)
         }
+        // The last acknowledgements of the setup may still be on their way.
+        for layer in [await controller.layer, await devices[0].layer, await devices[1].layer] {
+            #expect(try await eventually { await !layer.hasOpenExchanges })
+        }
         let sent = await home.network.log.count
 
         // When
