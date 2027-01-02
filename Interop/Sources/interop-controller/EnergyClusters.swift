@@ -103,6 +103,7 @@ struct Scenario {
             .union(readEnergyClusters(of: node)).union(readMediaClusters(of: node))
         let lacking = clusters.subtracting(found)
         guard lacking.isEmpty else { throw Failure(step: "find \(lacking)") }
+        print("ok name all that it has: \(try await nameEverything(of: node)) attributes")
         try await drive(node)
     }
 }

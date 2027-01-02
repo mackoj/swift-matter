@@ -116,6 +116,25 @@ import Testing
         #expect(!NodeEndpoint.all(in: values).isWhole)
     }
 
+    /// A node keeps few subscriptions: an app that follows everything doesn't need another one for the endpoints.
+    @Test func theReportsOfAWholeNodeTellItsEndpoints() async throws {
+        // Given
+        let node = try await light([.dimmableLight(id: 1), .temperatureSensor(id: 2)]).node
+        var updates = node.updates(of: [AttributePath()]).makeAsyncIterator()
+        var values: [AttributePath: TLVValue] = [:]
+
+        // When
+        guard case .reports(let reports) = await updates.next() else {
+            Issue.record("The node told nothing.")
+            return
+        }
+        for report in reports { values[report.path] = try report.result.get() }
+
+        // Then
+        #expect(NodeEndpoint.all(reportedIn: values) == (try await node.readEndpoints()))
+        #expect(NodeEndpoint.all(reportedIn: [:]).isEmpty)
+    }
+
     @Test func anEndpointThatGoesIsNoticed() async throws {
         // Given
         let (device, node) = try await light([.onOffLight(id: 1), .onOffLight(id: 2)])
